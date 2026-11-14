@@ -13,6 +13,7 @@ Dreaming 是一个面向 **DeepSeek Harness（dsh）** 的社区插件。它回�
 | 项目 | 当前实现 |
 |---|---|
 | 插件版本 | `0.4.0` |
+| npm 包 | [dsh-plugin-dreaming](https://www.npmjs.com/package/dsh-plugin-dreaming) |
 | 兼容基线 | **DeepSeek Harness `0.2.2-rc.1`** |
 | 运行环境 | Node.js `>=24.9.0` |
 | 使用入口 | Web 侧栏「记忆」、七个智能体工具、可选后台任务 |
@@ -24,9 +25,18 @@ Dreaming 是一个面向 **DeepSeek Harness（dsh）** 的社区插件。它回�
 
 ## 快速开始
 
-### 1. 构建并安装
+### 1. 安装插件
 
-先准备兼容版本的 dsh，并在 dsh 中配置可用模型与凭据。在本仓库目录执行：
+先准备兼容版本的 dsh，并在 dsh 中配置可用模型与凭据。`dsh-plugin-dreaming@0.4.0` 已发布到 [npm](https://www.npmjs.com/package/dsh-plugin-dreaming)，无需克隆仓库即可下载并安装：
+
+```sh
+npm pack dsh-plugin-dreaming@0.4.0 --registry=https://registry.npmjs.org/
+dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.0.tgz
+```
+
+第一条命令会将安装包下载到当前目录；将第二条命令的路径替换为该文件的绝对路径。这里以现有 `web` 配置为例；使用其他配置时，安装和启动须选择同一个配置。安装或更新后，重启 dsh 并刷新浏览器。
+
+如需从源码构建，在本仓库目录执行：
 
 ```sh
 npm ci
@@ -35,7 +45,7 @@ npm pack
 dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.0.tgz
 ```
 
-把包路径替换为实际生成文件的绝对路径。这里以现有 `web` 配置为例；使用其他配置时，安装和启动须选择同一个配置。更新已安装的代码后，重启 dsh 并刷新浏览器。
+将包路径替换为实际生成文件的绝对路径。以上 npm 包提供 dsh 插件；Codex 版本按 [Dream Trace 安装说明](codex-plugin/README.md) 单独构建和安装。
 
 ### 2. 启用项目
 
@@ -68,7 +78,7 @@ dsh web --patch /absolute/path/to/dreaming.patch.yml
 
 面板支持中英文与明暗主题，可以搜索和筛选记忆、查看原文证据、移除记录及恢复历史版本。工具或后台任务更新数据后，点击「刷新」读取最新状态。具体操作见[中文使用说明](README.zh-CN.md#在界面中查看和管理记忆)。
 
-面板右上角显示当前插件版本，并提供「**检查更新**」按钮，打开页面时也会自动检查一次。检查只读取公开清单中的版本号，不发送项目或记忆数据；结果按 30 分钟缓存，网络失败不会显示为面板错误。发现新版本时会显示当前版本、最新版本和仓库链接。该功能只做提示，不会自动改写已安装依赖：本项目通过 GitHub 固定提交安装时，需要重新打包安装；发布到 npm 后可使用 dsh 自带的插件更新流程。
+面板右上角显示当前插件版本，并提供「**检查更新**」按钮，打开页面时也会自动检查一次。检查只读取公开清单中的版本号，不发送项目或记忆数据；结果按 30 分钟缓存，网络失败不会显示为面板错误。发现新版本时会显示当前版本、最新版本和仓库链接。该功能只做提示，不会自动改写已安装依赖。更新时可按上述步骤下载并安装 npm 上的新版本，将命令中的版本号和文件名同步替换；从源码安装时需要重新构建和打包。更新后重启 dsh 并刷新浏览器。
 
 需要自动复盘时，设置 `autoRunAfterTurn: true`，或把 `autoRunIntervalMinutes` 设为正数。定时任务只在 dsh Host 运行期间执行；重启后可按持久化游标继续，但不会补跑错过的每个定时点。
 

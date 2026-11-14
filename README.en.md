@@ -10,7 +10,16 @@ An independent project-memory plugin for **DeepSeek Harness 0.2.2-rc.1**, requir
 
 ## Install and enable
 
-Build and install a tarball from this repository:
+[`dsh-plugin-dreaming@0.4.0` is available on npm](https://www.npmjs.com/package/dsh-plugin-dreaming). With a compatible dsh installation ready, download and install the published package without cloning this repository:
+
+```sh
+npm pack dsh-plugin-dreaming@0.4.0 --registry=https://registry.npmjs.org/
+dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.0.tgz
+```
+
+The archive is downloaded to the current directory; replace the installation path with its absolute path. These commands use the existing `web` profile; if you choose another profile, install and launch with that same profile. The npm package provides the dsh plugin. Build and install the Codex version separately using the [Dream Trace guide](codex-plugin/README.md).
+
+Alternatively, build and install a tarball from this repository:
 
 ```sh
 npm ci
@@ -38,7 +47,7 @@ The bundle starts with an empty allowlist. Create a workspace overlay `dreaming.
 dsh web --patch /absolute/path/to/dreaming.patch.yml
 ```
 
-Replace the archive path with the file produced by `npm pack`. These commands use the existing `web` profile; if you choose another profile, install and launch with that same profile. Restart dsh after replacing installed code and reload the browser to load the new client bundle. Configure credentials through dsh, not this plugin. Model routing must match an installed provider. The optional in-Harness `plugin_manager` can install a workspace bundle using its supported `install_bundle` workflow. The plugin itself never rewrites profile files.
+For a source build, replace the archive path with the file produced by `npm pack`. After installing or updating, restart dsh and reload the browser to load the new client bundle. Configure credentials through dsh, not this plugin. Model routing must match an installed provider. The optional in-Harness `plugin_manager` can install a workspace bundle using its supported `install_bundle` workflow. The plugin itself never rewrites profile files.
 
 ## Memory page
 
@@ -53,7 +62,7 @@ Open **Memory** in the dsh Web sidebar, then select an enabled project. The page
 
 An empty project list means `projectRoots` has not been configured. An enabled project with no records needs a completed conversation followed by a Dreaming run. The page displays operation failures without claiming that an update succeeded. Memory text is rendered as text, not executable markup.
 
-The header shows the installed plugin version and a **Check for updates** button, and the page also checks once when it opens. The request fetches only the public manifest version from the project repository — no project or memory data is sent — and results are cached for 30 minutes. When a newer version exists, a banner shows the installed and latest versions with a link to the repository. The check never rewrites the installed dependency: a pinned GitHub commit install must be reinstalled from a new tarball, while a published npm package can use dsh's own plugin update flow.
+The header shows the installed plugin version and a **Check for updates** button, and the page also checks once when it opens. The request fetches only the public manifest version from the project repository — no project or memory data is sent — and results are cached for 30 minutes. When a newer version exists, a banner shows the installed and latest versions with a link to the repository. The check never rewrites the installed dependency. To update, download and install the new npm version using the steps above, changing both the version and archive filename. Source installations require a fresh build and tarball. Restart dsh and reload the browser after updating.
 
 The Web management API is restricted to the authenticated Harness owner; shared-session guests cannot enumerate projects or read or change memory through it. Project selection is limited to exact configured roots. The Web bridge is optional: headless and terminal profiles retain the same seven tools and background processing without a sidebar or API gateway.
 
