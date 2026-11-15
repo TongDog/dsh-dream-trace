@@ -23,6 +23,19 @@ Dreaming 是一个面向 **DeepSeek Harness（dsh）** 的社区插件。它回�
 
 [快速开始](#快速开始) · [整体架构](#整体架构) · [复盘流程](#复盘流程) · [后续会话如何使用记忆](#后续会话如何使用记忆) · [工具与配置](#工具与配置) · [数据与恢复](#数据与恢复) · [开发与验证](#开发与验证)
 
+## 在 pi 中查阅经验和 Wiki
+
+在本分支的仓库根目录运行以下命令，将扩展加入 pi。已验证 pi 1.0.4。
+
+```sh
+npm ci
+pi install "$PWD"
+```
+
+从已有记忆的项目目录或其子目录启动 `pi`，输入 **`/dream-trace`**。选择「历史经验」后输入报错、命令或关键词，可以筛选标题、摘要、正文和证据原文。选择「Wiki 目录」可按标题或页面 ID 定位主题页。用 ↑↓ 和 Enter 选择条目，PgUp / PgDn 翻页，Esc 返回。正文有来源或相关主题时，按 Enter 跳转。
+
+扩展按当前目录向上查找最近项目的本地记忆。默认读取 `$DSH_HOME/dreaming`（通常为 `~/.dsh/dreaming`）。自定义存储路径时，在启动 pi 前将 `DREAMING_STORAGE_DIRECTORY` 设为 dsh 的 `storageDirectory` 绝对路径。也可指向 Codex Dream Trace 的 `storageDirectory/memory`。Wiki 正文按 `sourceIds` 读取当前可见来源。已有经验但没有主题页时，在 dsh 的「记忆 → Wiki」中生成，再回 pi 打开。
+
 ## 快速开始
 
 ### 1. 安装插件
@@ -302,6 +315,8 @@ node scripts/verify-package.mjs
 
 `npm run check` 依次执行类型检查、测试和构建；安装包核验单独执行，检查打包文件、元数据、真实 ESM 入口及 Client 工厂。测试采用脚本化模型适配器，不需要在线密钥。
 
+核验 pi 入口时，确保 `pi` 位于 PATH，并在安装了 `pexpect` 的 Python 3 环境运行 `python3 scripts/verify-pi.py`。脚本在临时项目中安装本地扩展，通过真实终端检查检索、目录、跳转和异常恢复。
+
 发布新版本时必须同步递增 `package.json` 的 `version`（并更新 `package-lock.json` 与安装文件名）。「检查更新」以公开清单中的 `version` 为准；版本号不变时不会提示更新。
 
 | 测试文件 | 主要覆盖范围 |
@@ -317,7 +332,7 @@ node scripts/verify-package.mjs
 
 ## 当前边界
 
-兼容声明限定于 dsh `0.2.2-rc.1`，升级 Harness 后需重新验证。当前没有知识 Wiki、图谱可视化、向量检索、跨项目共享或历史版本自动裁剪。
+兼容声明限定于 dsh `0.2.2-rc.1`，升级 Harness 后需重新验证。Wiki 由项目内有证据的经验组成，跨项目共享范围为显式设为 L1 的结论。图谱可视化、向量检索和历史版本自动裁剪尚未实现。
 
 项目隔离采用保守规则：只读取创建于允许目录的会话；回合中切换到项目外，则排除整个回合；在其他项目创建后才切入本项目的会话也不会读取。移动项目目录需要显式重新配置，旧记忆不会自动迁移。
 

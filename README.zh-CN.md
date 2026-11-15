@@ -136,7 +136,7 @@ dsh web --patch /绝对路径/dreaming.patch.yml
 
 ## 数据、恢复与边界
 
-每个规范化项目路径经 SHA-256 生成独立数据子目录。`current.json` 指向不可变的 `revision-N.json`；版本通过内容校验和及历史链接校验，单写锁避免并发覆盖。记忆文件是 JSON，工具负责呈现；此版本不额外维护可能与主数据失去同步的 Markdown 副本或 Wiki。
+每个规范化项目路径经 SHA-256 生成独立数据子目录。`current.json` 指向不可变的 `revision-N.json`；版本通过内容校验和及历史链接校验，单写锁避免并发覆盖。记忆文件是 JSON，工具负责呈现；Wiki 按来源 ID 读取当前版本的经验正文。pi 用户可以通过 `/dream-trace` 浏览历史经验和 Wiki。[pi 安装与使用](README.md#在-pi-中查阅经验和-wiki)
 
 提取和语义复核期间也持有项目写锁。同项目的重叠手动写操作返回 `BUSY`，应等当前操作结束后重试；读取仍可使用已发布版本。若返回 `COMMIT_UNKNOWN`，或写请求响应中断，应先刷新面板或调用 `dream_status` 核对当前版本：指针可能已经发布，不能仅凭错误判断写入未生效。
 

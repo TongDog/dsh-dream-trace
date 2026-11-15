@@ -32,6 +32,10 @@ try {
   const packageRoot = join(temporary, 'package')
   const manifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'))
   assert.equal(manifest.name, 'dsh-plugin-dreaming')
+  assert.deepEqual(manifest.pi.extensions, ['./pi/index.js'])
+  for (const path of ['pi/index.js', 'pi/ui.js', 'lib/core/wiki.js', 'lib/core/index.js']) {
+    assert.ok(entries.includes('package/' + path), 'Missing pi extension file: ' + path)
+  }
   assert.equal(manifest.type, 'module')
   assert.equal(manifest.engines.dsh, '0.2.2-rc.1')
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')

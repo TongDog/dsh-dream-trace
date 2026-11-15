@@ -30,7 +30,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "client.js"
+    "client.js",
+    "pi"
   ],
   "dsh": {
     "bundle": {
@@ -108,5 +109,10 @@
     "@deepseek-ai/dsh-api-remote-access": "0.2.2-rc.1",
     "esbuild": "^0.28.2",
     "@modelcontextprotocol/sdk": "^1.32.2"
+  },
+  "pi": {
+    "extensions": [
+      "./pi/index.js"
+    ]
   }
 }
