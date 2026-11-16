@@ -4,17 +4,17 @@
 
 **Codex support:** [Dream Trace](codex-plugin/README.md) is a standalone Codex plugin using hooks for evidence capture and MCP for recall, consolidation and rollback. It shares the memory core and does not require Harness. Build its standalone archive with `npm run pack:codex`.
 
-An independent project-memory plugin for **DeepSeek Harness 0.2.2-rc.1**, requiring **Node.js >=24.9.0**. Consolidates completed conversations into evidence-linked observations, corrects outdated notes, injects a bounded index into later sessions, and supports rollback. Version **0.4.0** adds an in-app update check to the **Memory** page in the dsh Web sidebar. It is not an official DeepSeek or Anthropic product.
+An independent project-memory plugin for **DeepSeek Harness 0.2.2-rc.1**, requiring **Node.js >=24.9.0**. Consolidates completed conversations into evidence-linked observations, corrects outdated notes, injects a bounded index into later sessions, and supports rollback. Version **0.4.2** adds live consolidation progress and a timestamped run log to the **Memory** page in the dsh Web sidebar. It is not an official DeepSeek or Anthropic product.
 
 [Install](#install-and-enable) · [Memory page](#memory-page) · [Operations](#operations) · [Architecture](#architecture) · [Configuration](#configuration) · [Development](#development-and-verification)
 
 ## Install and enable
 
-[`dsh-plugin-dreaming@0.4.0` is available on npm](https://www.npmjs.com/package/dsh-plugin-dreaming). With a compatible dsh installation ready, download and install the published package without cloning this repository:
+[`dsh-plugin-dreaming@0.4.2` is available on npm](https://www.npmjs.com/package/dsh-plugin-dreaming). With a compatible dsh installation ready, download and install the published package without cloning this repository:
 
 ```sh
-npm pack dsh-plugin-dreaming@0.4.0 --registry=https://registry.npmjs.org/
-dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.0.tgz
+npm pack dsh-plugin-dreaming@0.4.2 --registry=https://registry.npmjs.org/
+dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.2.tgz
 ```
 
 The archive is downloaded to the current directory; replace the installation path with its absolute path. These commands use the existing `web` profile; if you choose another profile, install and launch with that same profile. The npm package provides the dsh plugin. Build and install the Codex version separately using the [Dream Trace guide](codex-plugin/README.md).
@@ -25,7 +25,7 @@ Alternatively, build and install a tarball from this repository:
 npm ci
 npm run check
 npm pack
-dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.0.tgz
+dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.2.tgz
 ```
 
 The bundle starts with an empty allowlist. Create a workspace overlay `dreaming.patch.yml`:

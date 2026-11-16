@@ -4,7 +4,7 @@
 
 **Codex 版本：**请看 [Dream Trace 安装与使用说明](codex-plugin/README.md)。它通过 hooks 和 MCP 接入 Codex，无需安装 dsh；本页继续介绍 dsh 版本。
 
-把项目中已完成的会话整理成可追溯、可纠正的长期记忆。支持手动复盘、后台复盘、带来源的记忆检索、后续会话自动加载索引及版本回滚。**0.4.0** 新增「**检查更新**」：dsh Web 侧栏的「**记忆**」页面会显示当前版本并检查新版本。
+把项目中已完成的会话整理成可追溯、可纠正的长期记忆。支持手动复盘、后台复盘、带来源的记忆检索、后续会话自动加载索引及版本回滚。**0.4.2** 在「**记忆**」页面新增复盘进度条和带时间的阶段日志。
 
 兼容基线：**dsh 0.2.2-rc.1、Node.js >=24.9.0**。这是独立社区插件，不属于 DeepSeek 或 Anthropic 官方产品。只对该版本声明兼容。
 
@@ -12,11 +12,11 @@
 
 ## 安装
 
-`dsh-plugin-dreaming@0.4.0` 已发布到 [npm](https://www.npmjs.com/package/dsh-plugin-dreaming)。准备好兼容版本的 dsh 后，无需克隆仓库，直接下载并安装：
+`dsh-plugin-dreaming@0.4.2` 已发布到 [npm](https://www.npmjs.com/package/dsh-plugin-dreaming)。准备好兼容版本的 dsh 后，无需克隆仓库，直接下载并安装：
 
 ```sh
-npm pack dsh-plugin-dreaming@0.4.0 --registry=https://registry.npmjs.org/
-dsh plugin --profile web add /绝对路径/dsh-plugin-dreaming-0.4.0.tgz
+npm pack dsh-plugin-dreaming@0.4.2 --registry=https://registry.npmjs.org/
+dsh plugin --profile web add /绝对路径/dsh-plugin-dreaming-0.4.2.tgz
 ```
 
 安装包会下载到当前目录；将第二条命令的路径换成该文件的绝对路径。以上使用已有的 `web` 配置；选择其他配置时，安装和启动须保持一致。npm 包提供 dsh 插件，Codex 版本请按 [Dream Trace 说明](codex-plugin/README.md) 单独构建和安装。
@@ -32,7 +32,7 @@ npm pack
 在已有 dsh Web 配置中安装生成的包：
 
 ```sh
-dsh plugin --profile web add /绝对路径/dsh-plugin-dreaming-0.4.0.tgz
+dsh plugin --profile web add /绝对路径/dsh-plugin-dreaming-0.4.2.tgz
 ```
 
 也可以在 dsh 内让 `plugin_manager` 使用 `install_bundle` 安装本项目目录或包，具体以当前 dsh 工具支持的目标格式为准。插件不会自行改写用户配置。安装后重启 dsh，并刷新浏览器，确保加载新的服务端与界面代码。

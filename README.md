@@ -12,7 +12,7 @@ Dreaming 是一个面向 **DeepSeek Harness（dsh）** 的社区插件。它回�
 
 | 项目 | 当前实现 |
 |---|---|
-| 插件版本 | `0.4.0` |
+| 插件版本 | `0.4.2` |
 | npm 包 | [dsh-plugin-dreaming](https://www.npmjs.com/package/dsh-plugin-dreaming) |
 | 兼容基线 | **DeepSeek Harness `0.2.2-rc.1`** |
 | 运行环境 | Node.js `>=24.9.0` |
@@ -27,11 +27,11 @@ Dreaming 是一个面向 **DeepSeek Harness（dsh）** 的社区插件。它回�
 
 ### 1. 安装插件
 
-先准备兼容版本的 dsh，并在 dsh 中配置可用模型与凭据。`dsh-plugin-dreaming@0.4.0` 已发布到 [npm](https://www.npmjs.com/package/dsh-plugin-dreaming)，无需克隆仓库即可下载并安装：
+先准备兼容版本的 dsh，并在 dsh 中配置可用模型与凭据。`dsh-plugin-dreaming@0.4.2` 已发布到 [npm](https://www.npmjs.com/package/dsh-plugin-dreaming)，无需克隆仓库即可下载并安装：
 
 ```sh
-npm pack dsh-plugin-dreaming@0.4.0 --registry=https://registry.npmjs.org/
-dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.0.tgz
+npm pack dsh-plugin-dreaming@0.4.2 --registry=https://registry.npmjs.org/
+dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.2.tgz
 ```
 
 第一条命令会将安装包下载到当前目录；将第二条命令的路径替换为该文件的绝对路径。这里以现有 `web` 配置为例；使用其他配置时，安装和启动须选择同一个配置。安装或更新后，重启 dsh 并刷新浏览器。
@@ -42,7 +42,7 @@ dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.0.tgz
 npm ci
 npm run check
 npm pack
-dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.0.tgz
+dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.2.tgz
 ```
 
 将包路径替换为实际生成文件的绝对路径。以上 npm 包提供 dsh 插件；Codex 版本按 [Dream Trace 安装说明](codex-plugin/README.md) 单独构建和安装。
