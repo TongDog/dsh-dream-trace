@@ -4,6 +4,16 @@
     "description": "复盘已完成的工作，依据会话记录修正项目记忆，并在后续会话中提取有用经验。"
   },
   "ui": {
+    "runLog": "最近一次复盘",
+    "runSteps": "查看复盘日志",
+    "runStage.collect": "读取会话记录",
+    "runStage.extract": "生成记忆提案",
+    "runStage.validate": "校验证据",
+    "runStage.review": "复核提案",
+    "runStage.save": "写入项目记忆",
+    "runStage.done": "复盘完成",
+    "runStage.unchanged": "没有新会话需要处理",
+    "runStage.failed": "复盘失败",
     "wiki": "Wiki",
     "wikiGenerate": "生成主题页",
     "wikiContinue": "继续整理",

@@ -25,6 +25,11 @@ export declare class DreamingUiBridge extends TypertRemoteService {
         error: string | null;
     }>;
     snapshot(request: ProjectRequest, signal: AbortSignal): Promise<{
+        runLog: {
+            at: string;
+            stage: "done" | "extract" | "validate" | "review" | "save" | "unchanged" | "collect" | "failed";
+            detail?: string | undefined;
+        }[] | undefined;
         wiki: {
             links: string[];
             sourceIds: string[];

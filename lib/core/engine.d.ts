@@ -16,5 +16,5 @@ export declare class DreamEngine {
      * @param signal Optional cancellation, also passed to both model calls.
      * @returns Counts and the committed revision; unchanged for already-processed inputs.
      */
-    run(batches: TranscriptBatch[], signal?: AbortSignal): Promise<RunResult>;
+    run(batches: TranscriptBatch[], signal?: AbortSignal, report?: (stage: 'extract' | 'validate' | 'review' | 'save') => void): Promise<RunResult>;
 }

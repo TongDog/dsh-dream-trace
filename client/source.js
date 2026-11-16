@@ -144,14 +144,15 @@ window.__ModuleLoader__.load({
         void load(project);
       }, [project, load]);
       useEffect(() => {
-        if (!snapshot?.running || busy) return;
+        if (busy !== 'run' && !snapshot?.running) return;
         const timer = setTimeout(() => void load(project, false), 2000);
         return () => clearTimeout(timer);
       }, [snapshot, busy, project, load]);
       async function act(method, extra = {}) {
         if (busy || !project) return;
         const root = project;
-        setBusy(true);
+        setBusy(method);
+        if (method === 'run') setSnapshot(previous => previous && { ...previous, runLog: [] });
         setError('');
         setNotice(null);
         setConfirmation(null);
@@ -169,6 +170,11 @@ window.__ModuleLoader__.load({
           }
         }
       }
+      const log = snapshot?.runLog || [];
+      const last = log.at(-1);
+      const stageOrder = ['collect', 'extract', 'validate', 'review', 'save', 'done'];
+      const position = last?.stage === 'unchanged' ? stageOrder.length :
+        Math.max(0, ...log.map(entry => stageOrder.indexOf(entry.stage) + 1));
       const formatDate = value => value ? new Date(value).toLocaleString() : t('never');
       const button = (text, onClick, options = {}) => h('button', { type: 'button', className: 'dreaming-button', onClick, ...options }, text);
       const badge = (kind, value) => h('span', { className: `dreaming-badge ${kind === 'status' ? value : ''}` }, t(`${kind}.${value}`));
@@ -215,6 +221,13 @@ window.__ModuleLoader__.load({
         projects?.length === 0 && empty(t('noProjects'), t('configureProjects')),
         projects?.length > 0 && h('label', { className: 'dreaming-field dreaming-project' }, h('span', { className: 'dreaming-small dreaming-muted' }, t('project')), h('select', { className: 'dreaming-select', value: project, title: project, disabled: busy, onChange: e => setProject(e.target.value) }, projects.map(root => h('option', { key: root, value: root }, `${root.split(/[\\/]/).filter(Boolean).pop()} — ${root}`)))),
         snapshot && h(React.Fragment, null,
+          (last || busy === 'run') && h('section', { className: 'dreaming-message' },
+            h('strong', null, t('runLog')),
+            h('div', { role: 'status', className: last?.stage === 'failed' ? 'dreaming-error' : '' }, last ? t('runStage.' + last.stage) : t('running')),
+            h('progress', { max: stageOrder.length, value: last ? position : undefined, 'aria-label': t('runLog'), style: { width: '100%' } }),
+            last && h('details', null, h('summary', null, t('runSteps')),
+              h('ol', null, log.map((entry, i) => h('li', { key: i },
+                new Date(entry.at).toLocaleTimeString(), ' · ', t('runStage.' + entry.stage), entry.detail && ' · ' + entry.detail))))),
           h('div', { className: 'dreaming-stats' },
             ...[['activeCount', all.filter(f => f.status !== 'stale').length], ['supportedCount', all.filter(f => f.status === 'supported').length], ['uncertainCount', all.filter(f => f.status === 'uncertain').length], ['revision', `#${snapshot.revision}`]].map(([label, count]) => h('div', { className: 'dreaming-stat', key: label }, h('span', null, t(label)), h('strong', null, count)))),
           h('div', { className: 'dreaming-tabs', 'aria-label': t('views') }, ...['memories', 'wiki', 'history'].map(value => h('button', { type: 'button', key: value, className: 'dreaming-tab', 'aria-pressed': tab === value, onClick: () => { setTab(value); setConfirmation(null); } }, t(value)))),

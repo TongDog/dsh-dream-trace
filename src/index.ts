@@ -13,7 +13,8 @@ import { organizeWiki, visiblePages } from './core/wiki.ts'
 import { generateInSession } from './worker.ts'
 import { registerTools } from './tools.ts'
 import { registerUiBridge } from './ui-bridge.ts'
-import type { UpdateStatus } from './ui-protocol.ts'
+import { redactSecrets } from './core/security.ts'
+import type { RunLogEntry, UpdateStatus } from './ui-protocol.ts'
 import { checkForUpdate, installedVersion } from './update-check.ts'
 
 export { Config } from './config.ts'
@@ -43,6 +44,7 @@ export class DreamingService extends Service {
   private readonly agentIndexes = new WeakMap<Agent, string>()
   private readonly lifecycle = new AbortController()
   private readonly operations = new Map<string, Promise<unknown>>()
+  private readonly runLogs = new Map<string, RunLogEntry[]>()
   private readonly lastRuns = new Map<string, LastRun>()
   private readonly delays = new Map<string, NodeJS.Timeout>()
   private updateCheck: { at: number; result: UpdateStatus } | null = null
@@ -134,20 +136,33 @@ export class DreamingService extends Service {
   /** Consolidate one bounded batch; concurrent runs for a project are rejected. */
   async run(projectRoot: string, signal?: AbortSignal) {
     return this.exclusive(projectRoot, signal, async (project, control) => {
-      const state = await project.store.read()
-      const engineConfig = {
-        maxInputChars: this.config.maxInputChars, maxProposalChars: this.config.maxProposalChars,
-        maxFacts: this.config.maxFacts, maxFactChars: this.config.maxFactChars,
-        maxFactsPerRun: this.config.maxFactsPerRun, verify: this.config.verify,
+      const entries: RunLogEntry[] = []
+      this.runLogs.set(projectRoot, entries)
+      const report = (stage: RunLogEntry['stage'], detail?: string) => {
+        entries.push({ at: new Date().toISOString(), stage, detail })
       }
-      const selected = await collectTranscripts(this.ctx.sessionQuery, {
-        projectRoot: project.root, cursors: state.cursors, maxSessions: this.config.maxSessionsPerRun,
-        maxEvents: this.config.maxEventsPerRun, maxChars: evidenceBudget(state, engineConfig),
-      }, control)
-      const engine = new DreamEngine(project.store, engineConfig, (system, payload, innerSignal) =>
-        generateInSession(this.ctx, this.config, project.root, system, payload, innerSignal ?? control))
-      const result = await engine.run(selected.batches, control)
-      return { ...result, sessionsRead: selected.sessionsRead, eventsSelected: selected.eventsSelected, deferred: selected.deferred }
+      report('collect')
+      try {
+        const state = await project.store.read()
+        const engineConfig = {
+          maxInputChars: this.config.maxInputChars, maxProposalChars: this.config.maxProposalChars,
+          maxFacts: this.config.maxFacts, maxFactChars: this.config.maxFactChars,
+          maxFactsPerRun: this.config.maxFactsPerRun, verify: this.config.verify,
+        }
+        const selected = await collectTranscripts(this.ctx.sessionQuery, {
+          projectRoot: project.root, cursors: state.cursors, maxSessions: this.config.maxSessionsPerRun,
+          maxEvents: this.config.maxEventsPerRun, maxChars: evidenceBudget(state, engineConfig),
+        }, control)
+        const engine = new DreamEngine(project.store, engineConfig, (system, payload, innerSignal) =>
+          generateInSession(this.ctx, this.config, project.root, system, payload, innerSignal ?? control))
+        const result = await engine.run(selected.batches, control, report)
+        report(result.unchanged ? 'unchanged' : 'done')
+        return { ...result, sessionsRead: selected.sessionsRead, eventsSelected: selected.eventsSelected, deferred: selected.deferred }
+      } catch (error) {
+        const message = error instanceof Error ? redactSecrets(error.message).slice(0, 500) : undefined
+        report('failed', error instanceof CoreError ? error.code + ' · ' + message : message)
+        throw error
+      }
     })
   }
 
@@ -183,7 +198,7 @@ export class DreamingService extends Service {
   async snapshot(projectRoot: string) {
     const project = this.project(projectRoot)
     const state = await this.view(project)
-    return { ...await this.describe(project, state), wiki: visiblePages(state), memories: state.facts, hiddenMemoryIds: state.hiddenMemoryIds ?? [] }
+    return { ...await this.describe(project, state), runLog: this.runLogs.get(projectRoot)?.slice(), wiki: visiblePages(state), memories: state.facts, hiddenMemoryIds: state.hiddenMemoryIds ?? [] }
   }
 
   private async describe(project: Project, state: RecallView) {

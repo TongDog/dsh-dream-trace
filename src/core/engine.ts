@@ -68,7 +68,7 @@ function resolveCitation(citation: Citation, events: Map<string, EvidenceEvent>,
   throw new CoreError('UNSUPPORTED_EVIDENCE', `A proposed memory cites missing evidence (${citation.sessionId}:${citation.seq})`)
 }
 
-function checkEvidence(citations: Citation[], events: Map<string, EvidenceEvent>, historical: HistoricalEvidence, supported: boolean): void {
+function checkEvidence(citations: Citation[], events: Map<string, EvidenceEvent>, historical: HistoricalEvidence, supported: boolean, target: string): void {
   let observed = false
   for (const citation of citations) {
     const source = resolveCitation(citation, events, historical)
@@ -76,7 +76,7 @@ function checkEvidence(citations: Citation[], events: Map<string, EvidenceEvent>
     citation.quote = source.quote
     if (source.kind === 'tool' || source.kind === 'user') observed = true
   }
-  if (supported && !observed) throw new CoreError('UNSUPPORTED_EVIDENCE', 'An assistant assertion alone cannot establish a supported memory')
+  if (supported && !observed) throw new CoreError('UNSUPPORTED_EVIDENCE', `An assistant assertion alone cannot establish a supported memory: ${target}`)
 }
 
 function validateProposal(proposal: Proposal, current: MemoryState, events: Map<string, EvidenceEvent>, historical: HistoricalEvidence, config: EngineConfig): void {
@@ -92,13 +92,13 @@ function validateProposal(proposal: Proposal, current: MemoryState, events: Map<
     const title = update.title.toLocaleLowerCase()
     if (titles.has(title) || current.facts.some(fact => fact.status !== 'stale' && fact.title.toLocaleLowerCase() === title && fact.id !== update.id)) throw new CoreError('INVALID_PROPOSAL', 'Duplicate memory title; update the existing entry')
     titles.add(title)
-    checkEvidence(update.evidence, events, historical, update.status === 'supported')
+    checkEvidence(update.evidence, events, historical, update.status === 'supported', update.title)
   }
   for (const retirement of proposal.retire) {
     if (containsSecret(JSON.stringify(retirement))) throw new CoreError('SECRET_DETECTED', 'A retirement contains a recognizable credential')
     if (!current.facts.some(fact => fact.id === retirement.id) || touched.has(retirement.id)) throw new CoreError('INVALID_PROPOSAL', 'A retirement references an unknown or already changed memory')
     touched.add(retirement.id)
-    checkEvidence(retirement.evidence, events, historical, true)
+    checkEvidence(retirement.evidence, events, historical, true, retirement.id)
   }
   if (JSON.stringify(proposal).length > config.maxProposalChars) throw new CoreError('INVALID_PROPOSAL', 'The normalized proposal exceeds maxProposalChars')
 }
@@ -114,7 +114,7 @@ export class DreamEngine {
    * @param signal Optional cancellation, also passed to both model calls.
    * @returns Counts and the committed revision; unchanged for already-processed inputs.
    */
-  async run(batches: TranscriptBatch[], signal?: AbortSignal): Promise<RunResult> {
+  async run(batches: TranscriptBatch[], signal?: AbortSignal, report?: (stage: 'extract' | 'validate' | 'review' | 'save') => void): Promise<RunResult> {
     let result: RunResult = { revision: 0, processedSessions: 0, created: 0, updated: 0, retired: 0, unchanged: true }
     const state = await this.store.transact(async current => {
       const events = new Map<string, EvidenceEvent>()
@@ -142,7 +142,9 @@ export class DreamEngine {
       let proposal: Proposal = { updates: [], retire: [] }
       if (events.size > 0) {
         signal?.throwIfAborted()
+        report?.('extract')
         const proposalText = await this.generate(SYSTEM, payload, signal)
+        report?.('validate')
         if (proposalText.length > this.config.maxProposalChars) throw new CoreError('INVALID_PROPOSAL', 'The model response exceeds maxProposalChars')
         proposal = parseProposal(proposalText)
         // New evidence may independently suggest a paused entry again. Keep the user's
@@ -156,6 +158,7 @@ export class DreamEngine {
         signal?.throwIfAborted()
         validateProposal(proposal, current, events, historical, this.config)
         if (this.config.verify && (proposal.updates.length > 0 || proposal.retire.length > 0)) {
+          report?.('review')
           let review: z.infer<typeof reviewSchema>
           const reviewPayload = JSON.stringify({ memories: active, historicalEvidence, events: [...events.values()], proposal })
           if (reviewPayload.length > this.config.maxInputChars) throw new CoreError('INPUT_LIMIT', 'The review input exceeds maxInputChars; use smaller batches')
@@ -166,6 +169,7 @@ export class DreamEngine {
           if (!review.approved) throw new CoreError('REVIEW_REJECTED', 'The evidence review rejected the proposed memory changes')
         }
       }
+      report?.('save')
       const now = new Date().toISOString()
       const facts = structuredClone(current.facts)
       for (const update of proposal.updates) {

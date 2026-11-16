@@ -221,6 +221,9 @@ test('cancelling a live worker leaves memory unpublished and permits a clean ret
     await Promise.race([started, run.then(() => { throw new Error('The worker did not start before consolidation completed.') })])
     cancellation.abort(new Error('The user cancelled the memory pass.'))
     await rejected
+    const failed = await f.ctx.dreaming.snapshot(f.projectRoot)
+    assert.deepEqual(failed.runLog?.map(entry => entry.stage), ['collect', 'extract', 'failed'])
+    assert.ok(failed.runLog?.at(-1)?.detail)
     assert.equal(observedAbort, true, 'cancellation must reach the actual provider request')
     f.adapter.responder = undefined
     const retry = await f.ctx.dreaming.run(f.projectRoot)
@@ -249,6 +252,8 @@ test('plugin disposal cancels an active model worker and waits for its cleanup',
     const run = f.ctx.dreaming.run(f.projectRoot)
     const rejected = assert.rejects(run)
     await Promise.race([started, run.then(() => { throw new Error('The worker did not start before consolidation completed.') })])
+    const active = await f.ctx.dreaming.snapshot(f.projectRoot)
+    assert.deepEqual(active.runLog?.map(entry => entry.stage), ['collect', 'extract'])
     await f.plugin.dispose()
     await rejected
     assert.equal(observedAbort, true)
@@ -277,6 +282,7 @@ test('registered DSH tools validate arguments and expose search, read, forget an
     const run = await invoke('dream_run', {})
     assert.equal(run.isError, false)
     assert.equal(z.object({ revision: z.number() }).parse(run.value).revision, 1)
+    assert.equal((await f.ctx.dreaming.snapshot(f.projectRoot)).runLog?.at(-1)?.stage, 'done')
     const status = await invoke('dream_status', {})
     assert.equal(status.isError, false)
     assert.equal(z.object({ facts: z.number() }).parse(status.value).facts, 1)

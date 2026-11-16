@@ -63,6 +63,7 @@ export declare class DreamingService extends Service {
     private readonly agentIndexes;
     private readonly lifecycle;
     private readonly operations;
+    private readonly runLogs;
     private readonly lastRuns;
     private readonly delays;
     private updateCheck;
@@ -107,6 +108,11 @@ export declare class DreamingService extends Service {
     checkUpdate(force?: boolean, signal?: AbortSignal): Promise<UpdateStatus>;
     /** A consistent current revision and its bounded notes, including retired notes. */
     snapshot(projectRoot: string): Promise<{
+        runLog: {
+            at: string;
+            stage: "done" | "extract" | "validate" | "review" | "save" | "unchanged" | "collect" | "failed";
+            detail?: string | undefined;
+        }[] | undefined;
         wiki: {
             links: string[];
             sourceIds: string[];

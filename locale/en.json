@@ -4,6 +4,16 @@
     "description": "Review completed work, correct project memories against recorded evidence, and recall useful lessons in future sessions."
   },
   "ui": {
+    "runLog": "Latest memory run",
+    "runSteps": "View run log",
+    "runStage.collect": "Reading sessions",
+    "runStage.extract": "Generating proposal",
+    "runStage.validate": "Validating evidence",
+    "runStage.review": "Reviewing proposal",
+    "runStage.save": "Saving project memory",
+    "runStage.done": "Run complete",
+    "runStage.unchanged": "No new sessions to process",
+    "runStage.failed": "Run failed",
     "wiki": "Wiki",
     "wikiGenerate": "Generate topic pages",
     "wikiContinue": "Continue organizing",

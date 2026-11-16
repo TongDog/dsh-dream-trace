@@ -41,6 +41,21 @@ declare const updateStatusResult: z.ZodObject<{
     projectUrl: z.ZodString;
     error: z.ZodNullable<z.ZodString>;
 }, z.core.$strict>;
+declare const runLogEntry: z.ZodObject<{
+    at: z.ZodISODateTime;
+    stage: z.ZodEnum<{
+        done: "done";
+        extract: "extract";
+        validate: "validate";
+        review: "review";
+        save: "save";
+        unchanged: "unchanged";
+        collect: "collect";
+        failed: "failed";
+    }>;
+    detail: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>;
+export type RunLogEntry = z.infer<typeof runLogEntry>;
 declare const statusResult: z.ZodObject<{
     projectRoot: z.ZodString;
     storageDirectory: z.ZodString;
@@ -76,6 +91,20 @@ declare const snapshotResult: z.ZodObject<{
     }, z.core.$strict>>;
     autoRunAfterTurn: z.ZodBoolean;
     autoRunIntervalMinutes: z.ZodNumber;
+    runLog: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        at: z.ZodISODateTime;
+        stage: z.ZodEnum<{
+            done: "done";
+            extract: "extract";
+            validate: "validate";
+            review: "review";
+            save: "save";
+            unchanged: "unchanged";
+            collect: "collect";
+            failed: "failed";
+        }>;
+        detail: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>>;
     wiki: z.ZodDefault<z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         title: z.ZodString;
