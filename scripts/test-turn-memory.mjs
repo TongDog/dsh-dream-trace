@@ -11,6 +11,7 @@ import { collectTranscripts } from '../src/transcripts.ts'
 import { extractTurns } from '../src/turn-extraction.ts'
 import { attachmentReader } from '../src/attachment-reader.ts'
 import { DreamEngine, MemoryStore, evidenceBudget } from '../src/core/index.ts'
+import { redactSecrets } from '../src/core/security.ts'
 import { resolveConfig } from '../src/codex/config.ts'
 import { createGenerator } from '../src/codex/model.ts'
 
@@ -93,7 +94,51 @@ async function grade(golden, facts, generate, signal) {
   return result
 }
 
-async function runCase(row, directory, cfg, generate, live) {
+function trace(id, event, detail) {
+  console.log(`[${id}] ${event}`, JSON.stringify(detail))
+}
+
+function diagnostic(error) {
+  const cause = error.cause ?? error
+  if (cause instanceof z.ZodError) {
+    return { kind: 'schema', issues: cause.issues.map(issue => ({
+      path: redactSecrets(issue.path.join('.')) || '(root)', code: issue.code, message: redactSecrets(issue.message),
+    })) }
+  }
+  return { kind: cause instanceof SyntaxError ? 'json' : cause.name, message: redactSecrets(cause.message ?? String(cause)) }
+}
+
+async function runCase(row, directory, cfg, modelGenerate, live) {
+  row.calls = []
+  row.stages = []
+  const stageLog = step => {
+    row.stages.push(step)
+    trace(row.id, 'stage', step)
+  }
+  async function generate(system, payload, signal) {
+    const input = JSON.parse(payload)
+    const focus = input.turns?.find(turn => !turn.background)
+    const stage = focus ? (input.reads.length ? 'reextract' : 'extract')
+      : input.proposal ? 'review' : input.golden ? 'grade' : 'merge'
+    const call = { id: row.calls.length + 1, stage, ...(focus && { session: focus.session, turn: focus.turn }) }
+    row.calls.push(call)
+    trace(row.id, 'model.request', { ...call, inputChars: payload.length })
+    const start = performance.now()
+    try {
+      const response = await modelGenerate(system, payload, signal)
+      call.elapsedMs = Math.round(performance.now() - start)
+      call.outputChars = response.length
+      call.preview = redactSecrets(response).slice(0, 2000)
+      trace(row.id, 'model.response', call)
+      return response
+    } catch (error) {
+      call.elapsedMs = Math.round(performance.now() - start)
+      call.error = diagnostic(error)
+      trace(row.id, signal?.aborted ? 'model.cancelled' : 'model.error', call)
+      throw error
+    }
+  }
+  trace(row.id, 'start', { mode: live ? 'live' : 'offline', model: cfg.model?.name })
   const { projectRoot, query, attachmentStore } = await loadCase(row.id)
   const golden = JSON.parse(await readFile(join(projectRoot, 'golden-memory.json'), 'utf8'))
   row.expected = golden.memories.length
@@ -108,18 +153,20 @@ async function runCase(row, directory, cfg, generate, live) {
   }, signal)
   assert.equal(deferred, false, 'The configured budget did not cover the whole case')
   const events = batches.flatMap(b => b.events)
+  trace(row.id, 'collected', { sessions: batches.length, events: events.length, expected: row.expected })
   assert.equal(new Set(events.map(e => e.turn)).size, 6)
   const read = attachmentReader(attachmentStore, signal)
   await checkReferences(golden, events, projectRoot, read)
-  row.stages = []
+  trace(row.id, 'references.checked', { memories: row.expected })
   const engine = new DreamEngine(store, limits, generate)
   const before = performance.now()
-  row.run = await engine.run(batches, signal, stage => row.stages.push({ stage }),
-    fresh => extractTurns(batches, fresh, limits, generate, read, signal, step => row.stages.push(step)))
+  row.run = await engine.run(batches, signal, stage => stageLog({ stage }),
+    fresh => extractTurns(batches, fresh, limits, generate, read, signal, stageLog))
   row.extractionMs = Math.round(performance.now() - before)
   const saved = await store.read()
   for (const b of batches) assert.equal(saved.cursors[b.sessionId], b.throughSeq)
   row.facts = saved.facts
+  trace(row.id, 'saved', { ...row.run, extractionMs: row.extractionMs })
   if (live) {
     row.grade = await grade(golden, row.facts, generate, AbortSignal.timeout(cfg.runTimeoutSeconds * 1000))
     row.hits = row.grade.targets.filter(t => t.status === 'hit').length
@@ -162,7 +209,11 @@ async function main() {
       console.log(values.live ? `${id}  命中 ${row.hits}/${row.expected}，误学 ${row.grade.violations.length} 条` :
         `${id}  通过：${row.expected} 条参考答案引文有效，Markdown 补读及记忆写入成功`)
     } catch (error) {
-      row.error = error.message
+      row.error = redactSecrets(error.message)
+      const failed = row.stages?.find(step => step.stage === 'failed')?.target
+      const call = failed && row.calls.findLast(call => call.session === failed.session && call.turn === failed.turn)
+      row.diagnostic = { ...(call && { callId: call.id, stage: call.stage }), ...failed, ...diagnostic(error) }
+      trace(id, 'case.failed', row.diagnostic)
       console.error(id, row.error)
       process.exitCode = 1
     }
@@ -172,7 +223,8 @@ async function main() {
     const scored = report.cases.filter(c => c.grade)
     const hits = scored.reduce((n,c) => n + c.hits, 0)
     const expected = scored.reduce((n,c) => n + c.expected, 0)
-    console.log(`已评分 ${scored.length}/${report.cases.length} 组，证据充分的命中 ${hits}/${expected}`)
+    console.log(scored.length ? `已评分 ${scored.length}/${report.cases.length} 组，证据充分的命中 ${hits}/${expected}`
+      : `已评分 0/${report.cases.length} 组，本次没有可用评分。`)
   }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1 })
