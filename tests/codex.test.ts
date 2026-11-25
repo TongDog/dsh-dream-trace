@@ -280,6 +280,21 @@ test('model adapter sends bounded tool-free requests and rejects truncation, too
   assert.equal(await generate('system', 'payload'), '{"updates":[]}')
   assert.equal(requestBody.max_completion_tokens, 6000)
   assert.equal(requestBody.tools, undefined)
+  assert.equal(requestBody.thinking, undefined)
+  const truncated = createGenerator(f.config, async (_url, init) => {
+    const body = JSON.parse(String(init?.body))
+    assert.deepEqual(body.thinking, { type: 'disabled' })
+    assert.equal(body.max_completion_tokens, 6000)
+    return Response.json({
+      choices: [{ finish_reason: 'length', message: { content: '' } }],
+      usage: { prompt_tokens: 912, completion_tokens: 6000, total_tokens: 6912, completion_tokens_details: { reasoning_tokens: 6000 } },
+    })
+  })
+  let stats: unknown
+  await assert.rejects(truncated('system', 'payload', undefined, {
+    disableThinking: true, onResponse: value => { stats = value },
+  }), /complete/)
+  assert.deepEqual(stats, { finishReason: 'length', promptTokens: 912, completionTokens: 6000, totalTokens: 6912, reasoningTokens: 6000 })
   for (const choice of [
     { finish_reason: 'length', message: { content: '{}' } },
     { finish_reason: 'stop', message: { content: '{}', tool_calls: [{}] } },

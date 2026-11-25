@@ -1,11 +1,24 @@
 /** Select an API or Codex CLI generator. Credentials remain owned by their provider. */
-import type { Generate } from '../core/types.ts'
 import type { CodexConfig } from './config.ts'
 import { createCodexGenerator } from './codex-model.ts'
 
-export function createGenerator(config: CodexConfig, request: typeof fetch = fetch): Generate {
+interface ApiCallOptions {
+  disableThinking?: boolean
+  onResponse?: (stats: {
+    finishReason?: string
+    promptTokens?: number
+    completionTokens?: number
+    reasoningTokens?: number
+    totalTokens?: number
+  }) => void
+}
+
+type ModelGenerate = (system: string, payload: string, signal?: AbortSignal, options?: ApiCallOptions) => Promise<string>
+const tokenCount = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+
+export function createGenerator(config: CodexConfig, request: typeof fetch = fetch): ModelGenerate {
   if (config.model?.backend === 'codex') return createCodexGenerator(config, config.model)
-  return async (system, payload, signal) => {
+  return async (system, payload, signal, options) => {
     const model = config.model
     if (!model || model.backend !== 'api') throw new Error('Configure model in Dream Trace config.json before running consolidation')
     const key = process.env[model.apiKeyEnv]
@@ -14,7 +27,8 @@ export function createGenerator(config: CodexConfig, request: typeof fetch = fet
       method: 'POST', redirect: 'error', signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       body: JSON.stringify({ model: model.name, messages: [{ role: 'system', content: system }, { role: 'user', content: payload }],
-        response_format: { type: 'json_object' }, [model.tokenLimitField]: config.maxOutputTokens, stream: false }),
+        response_format: { type: 'json_object' }, [model.tokenLimitField]: config.maxOutputTokens, stream: false,
+        ...(options?.disableThinking && { thinking: { type: 'disabled' } }) }),
     })
     // Provider error bodies may echo credentials or evidence; never surface them.
     if (!response.ok) { await response.body?.cancel(); throw new Error(`Dream Trace model request failed (HTTP ${response.status})`) }
@@ -35,6 +49,14 @@ export function createGenerator(config: CodexConfig, request: typeof fetch = fet
     try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')) }
     catch { throw new Error('Model returned invalid JSON') }
     const choice = data?.choices?.[0]
+    const usage = data?.usage
+    options?.onResponse?.({
+      finishReason: typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined,
+      promptTokens: tokenCount(usage?.prompt_tokens),
+      completionTokens: tokenCount(usage?.completion_tokens),
+      reasoningTokens: tokenCount(usage?.completion_tokens_details?.reasoning_tokens),
+      totalTokens: tokenCount(usage?.total_tokens),
+    })
     if (data?.choices?.length !== 1 || choice?.finish_reason !== 'stop' || choice.message?.tool_calls?.length ||
       choice.message?.function_call || choice.message?.refusal || typeof choice.message?.content !== 'string' || !choice.message.content.trim()) {
       throw new Error('Expected one complete, non-refused text response without tool calls')

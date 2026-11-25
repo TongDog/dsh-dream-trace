@@ -16,8 +16,9 @@ import { resolveConfig } from '../src/codex/config.ts'
 import { createGenerator } from '../src/codex/model.ts'
 
 const cases = ['01-orders', '02-museum', '03-metrics', '04-subtitles', '05-coldchain']
-const help = `npm run test:turn-memory -- [--case ID] [--live] [--env-file PATH]
+const help = `npm run test:turn-memory -- [--case ID] [--live] [--no-extract-thinking] [--env-file PATH]
 默认离线检查全部五组。--live 使用 DREAMING_BASE_URL、DREAMING_MODEL、DREAMING_API_KEY。
+--no-extract-thinking 在实测的 turn 提取和补读后复查请求中发送 thinking.type=disabled。
 可选 DREAMING_TOKEN_LIMIT_FIELD（默认 max_tokens）。每次运行输出独立 JSON 报告。`
 
 // Scripted responses exercise the production read, merge, review and publication flow.
@@ -108,7 +109,7 @@ function diagnostic(error) {
   return { kind: cause instanceof SyntaxError ? 'json' : cause.name, message: redactSecrets(cause.message ?? String(cause)) }
 }
 
-async function runCase(row, directory, cfg, modelGenerate, live) {
+async function runCase(row, directory, cfg, modelGenerate, live, disableExtractThinking) {
   row.calls = []
   row.stages = []
   const stageLog = step => {
@@ -121,11 +122,15 @@ async function runCase(row, directory, cfg, modelGenerate, live) {
     const stage = focus ? (input.reads.length ? 'reextract' : 'extract')
       : input.proposal ? 'review' : input.golden ? 'grade' : 'merge'
     const call = { id: row.calls.length + 1, stage, ...(focus && { session: focus.session, turn: focus.turn }) }
+    const disableThinking = Boolean(focus && disableExtractThinking)
+    if (live) call.requestedThinking = disableThinking ? 'disabled' : 'provider-default'
     row.calls.push(call)
     trace(row.id, 'model.request', { ...call, inputChars: payload.length })
     const start = performance.now()
     try {
-      const response = await modelGenerate(system, payload, signal)
+      const response = await modelGenerate(system, payload, signal, {
+        disableThinking, onResponse: stats => { call.api = stats },
+      })
       call.elapsedMs = Math.round(performance.now() - start)
       call.outputChars = response.length
       call.preview = redactSecrets(response).slice(0, 2000)
@@ -138,7 +143,8 @@ async function runCase(row, directory, cfg, modelGenerate, live) {
       throw error
     }
   }
-  trace(row.id, 'start', { mode: live ? 'live' : 'offline', model: cfg.model?.name })
+  trace(row.id, 'start', { mode: live ? 'live' : 'offline', model: cfg.model?.name,
+    ...(live && { disableExtractThinking, maxOutputTokens: cfg.maxOutputTokens }) })
   const { projectRoot, query, attachmentStore } = await loadCase(row.id)
   const golden = JSON.parse(await readFile(join(projectRoot, 'golden-memory.json'), 'utf8'))
   row.expected = golden.memories.length
@@ -183,8 +189,11 @@ async function runCase(row, directory, cfg, modelGenerate, live) {
 
 async function main() {
   const { values } = parseArgs({ options: { live: { type: 'boolean' }, case: { type: 'string' },
-    'env-file': { type: 'string' }, help: { type: 'boolean', short: 'h' } } })
+    'env-file': { type: 'string' }, 'no-extract-thinking': { type: 'boolean', default: false },
+    help: { type: 'boolean', short: 'h' } } })
   if (values.help) return console.log(help)
+  const disableExtractThinking = values['no-extract-thinking']
+  if (disableExtractThinking && !values.live) throw new Error('--no-extract-thinking 需要与 --live 一起使用')
   if (values.case && !cases.includes(values.case)) throw new Error('可选案例：' + cases.join(', '))
   let model
   if (values.live) {
@@ -199,13 +208,14 @@ async function main() {
   const generate = values.live ? createGenerator(cfg) : scripted
   const dir = await mkdtemp(join(tmpdir(), 'turn-memory-test-'))
   const file = join(dir, 'report.json')
-  const report = { mode: values.live ? 'live' : 'offline', model: model?.name, cases: [] }
+  const report = { mode: values.live ? 'live' : 'offline', model: model?.name,
+    ...(values.live && { disableExtractThinking, maxOutputTokens: cfg.maxOutputTokens }), cases: [] }
   console.log('报告：', file)
   for (const id of values.case ? [values.case] : cases) {
     const row = { id }
     report.cases.push(row)
     try {
-      await runCase(row, dir, cfg, generate, values.live)
+      await runCase(row, dir, cfg, generate, values.live, disableExtractThinking)
       console.log(values.live ? `${id}  命中 ${row.hits}/${row.expected}，误学 ${row.grade.violations.length} 条` :
         `${id}  通过：${row.expected} 条参考答案引文有效，Markdown 补读及记忆写入成功`)
     } catch (error) {
