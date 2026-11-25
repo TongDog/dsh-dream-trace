@@ -57,6 +57,20 @@ test('one batch of reads returns scoped, redacted excerpts and uniquely locates 
   assert.match(result.candidates[0].evidence[0].part!, /:p1:/)
 })
 
+test('an empty find reads an attachment from the requested offset', async () => {
+  let checkedExcerpt = false
+  await run([first], async (_, input) => {
+    const { turns, reads } = JSON.parse(input)
+    if (!reads.length) return JSON.stringify({ candidates: [], readRequests: [{
+      ref: turns[0].events[0].attachments[0].ref, reason: 'read the format', find: '', offset: 3, page: 1,
+    }] })
+    assert.equal(reads[0].text, 'format')
+    checkedExcerpt = true
+    return JSON.stringify(empty)
+  }, async () => ({ text: '## format', kind: 'tool' }))
+  assert.ok(checkedExcerpt)
+})
+
 test('missing attachments are explicit and cannot supply evidence', async () => {
   const result = await run([first], async (_, input) => {
     const { reads, turns } = JSON.parse(input)
@@ -67,12 +81,32 @@ test('missing attachments are explicit and cannot supply evidence', async () => 
   assert.deepEqual(result, { candidates: [], events: [] })
 })
 
-test('rejects unknown reads, unseen quotes and repeated requests', async () => {
-  await assert.rejects(run([first], async () => JSON.stringify({ ...empty, readRequests: [{ ref: '/etc/passwd', reason: 'verify' }] })), /unknown evidence/)
-  const cite = (ref: string, quote: string) => JSON.stringify({ ...empty, candidates: [{ category: 'fact', content: 'test', evidence: [{ ref, quote }] }] })
-  await assert.rejects(run([answer], async () => cite('e1', 'missing text')), /verbatim/)
-  await assert.rejects(run([first], async () => JSON.stringify({ ...empty, readRequests: [{ ref: 'e1', reason: 'verify' }] })), /Repeated read/)
-  await assert.rejects(run([feedback], async () => cite('e1', 'invented background quote'), undefined, [first]), /verbatim/)
+test('bad candidates and read requests are logged without cancelling valid siblings', async () => {
+  const steps: LogStep[] = []
+  const result = await run([first], async (_, input) => {
+    if (!JSON.parse(input).reads.length) return JSON.stringify({ candidates: [], readRequests: [
+      { ref: '/etc/passwd', reason: 'invalid' }, { ref: 'e1a1', reason: 'read' }, { offset: -5 },
+    ] })
+    const cite = (ref: string, quote: string) => ({ category: 'fact', content: 'Rule', evidence: [{ ref, quote }] })
+    return JSON.stringify({ candidates: [
+      { category: 'typo' }, cite('e1', 'missing'), cite('r2', '[REDACTED]'), cite('e1a1', 'actual rule'),
+    ], readRequests: [{ ref: 'e1', reason: 'again' }] })
+  }, async () => ({ text: 'actual rule', kind: 'tool' }), undefined, s => steps.push(s))
+  assert.equal(result.candidates.length, 1)
+  assert.equal(result.events.length, 1)
+  assert.equal(result.events[0].kind, 'tool')
+  assert.match(result.candidates[0].evidence[0].part!, /:tool:p1:0$/)
+  assert.equal(steps.at(-1)?.skippedItems?.length, 6)
+})
+
+test('attachment shortcuts never match an unread file or an ambiguous page', async () => {
+  const result = await run([first], async (_, input) => {
+    if (!JSON.parse(input).reads.length) return JSON.stringify({ candidates: [], readRequests: [1, 2].map(page => ({ ref: 'e1a1', reason: 'check', page })) })
+    return JSON.stringify({ ...empty, candidates: ['e1a1', 'unknown', 'r2'].map(ref =>
+      ({ category: 'fact', content: 'Rule', evidence: [{ ref, quote: 'same words' }] })) })
+  }, async () => ({ text: 'same words', kind: 'tool' }))
+  assert.equal(result.candidates.length, 1)
+  assert.match(result.candidates[0].evidence[0].part!, /:p2:0$/)
 })
 
 test('filters background-only candidates per turn while keeping mixed citations and feedback in its own turn', async () => {

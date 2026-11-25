@@ -68,6 +68,7 @@ export declare class DreamingUiBridge extends TypertRemoteService {
             } | undefined;
             index?: number | undefined;
             total?: number | undefined;
+            skippedItems?: string[] | undefined;
             skippedBackgroundCandidates?: number | undefined;
         }[];
     } | null>;

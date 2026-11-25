@@ -597,3 +597,26 @@ test('one review independently decides creates, edits and retirements and reject
   assert.equal(saved.facts[1].status, 'stale')
   assert.equal((await engine.run([later])).unchanged, true)
 })
+
+test('invalid entries are isolated before review and decisions refer to original merge positions', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  const valid = proposal.updates[0]
+  const changes = { updates: [
+    { invalid: true },
+    { ...valid, evidence: [{ ...citation, quote: 'invented' }] },
+    valid,
+    { ...valid, title: 'Conflict' }, { ...valid, title: 'Conflict' },
+  ], retire: [{ id: 'unknown', reason: 'obsolete', evidence: [citation] }] }
+  const result = await new DreamEngine(f.store, config, async (_system, payload) => {
+    const review = JSON.parse(payload).proposal
+    if (!review) return JSON.stringify(changes)
+    assert.deepEqual(review.updates, [valid])
+    assert.deepEqual(review.retire, [])
+    return JSON.stringify(approve('updates[0]'))
+  }).run([batch])
+  assert.equal(result.created, 1)
+  assert.equal(result.reviewDecisions?.filter(d => !d.approved).length, 5)
+  assert.equal(result.reviewDecisions?.find(d => d.approved)?.item, 'updates[2]')
+  assert.equal((await f.store.read()).cursors['session-a'], batch.throughSeq)
+})

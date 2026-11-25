@@ -204,7 +204,7 @@ async function main() {
     model = { backend: 'api', baseUrl: env.DREAMING_BASE_URL, name: env.DREAMING_MODEL, apiKeyEnv: 'DREAMING_API_KEY',
       tokenLimitField: env.DREAMING_TOKEN_LIMIT_FIELD ?? 'max_tokens' }
   }
-  const cfg = await resolveConfig({ model })
+  const cfg = await resolveConfig({ model, maxOutputTokens: values.live ? 12000 : undefined })
   const generate = values.live ? createGenerator(cfg) : scripted
   const dir = await mkdtemp(join(tmpdir(), 'turn-memory-test-'))
   const file = join(dir, 'report.json')

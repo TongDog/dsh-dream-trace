@@ -76,7 +76,7 @@ window.__ModuleLoader__.load({
       }, [project, call, busy]);
       const latest = log?.entries.at(-1);
       const label = item => `${item.session} · Turn ${item.turn}`;
-      const stepText = item => [t(`stage.${item.stage}`), item.index && `${item.index}/${item.total}`, item.target && label(item.target)].filter(Boolean).join(' · ');
+      const stepText = item => [t(`stage.${item.stage}`), item.index && `${item.index}/${item.total}`, item.target && label(item.target), ...(item.skippedItems || [])].filter(Boolean).join(' · ');
       const turnStages = new Map();
       for (const entry of log?.entries ?? []) if (entry.target) turnStages.set(label(entry.target), entry.stage);
       return h('section', { className: 'dreaming-run-log', 'aria-label': t('runLog') },
