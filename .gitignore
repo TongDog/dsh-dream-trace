@@ -5,3 +5,7 @@ coverage/
 .DS_Store
 codex-plugin/dist/
 codex-plugin/LICENSE
+
+# Local tutorials and session experiments
+/tmp/
+/.dreaming-lab/

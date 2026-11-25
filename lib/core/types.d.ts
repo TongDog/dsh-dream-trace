@@ -8,6 +8,7 @@ export declare class CoreError extends Error {
 export declare const citationSchema: z.ZodObject<{
     sessionId: z.ZodString;
     seq: z.ZodNumber;
+    part: z.ZodOptional<z.ZodString>;
     quote: z.ZodString;
 }, z.core.$strict>;
 export declare const levelSchema: z.ZodUnion<readonly [z.ZodLiteral<1>, z.ZodLiteral<2>, z.ZodLiteral<3>, z.ZodLiteral<4>, z.ZodLiteral<5>]>;
@@ -32,6 +33,7 @@ export declare const updateSchema: z.ZodObject<{
     evidence: z.ZodArray<z.ZodObject<{
         sessionId: z.ZodString;
         seq: z.ZodNumber;
+        part: z.ZodOptional<z.ZodString>;
         quote: z.ZodString;
     }, z.core.$strict>>;
 }, z.core.$strict>;
@@ -57,6 +59,7 @@ export declare const proposalSchema: z.ZodObject<{
         evidence: z.ZodArray<z.ZodObject<{
             sessionId: z.ZodString;
             seq: z.ZodNumber;
+            part: z.ZodOptional<z.ZodString>;
             quote: z.ZodString;
         }, z.core.$strict>>;
     }, z.core.$strict>>;
@@ -66,6 +69,7 @@ export declare const proposalSchema: z.ZodObject<{
         evidence: z.ZodArray<z.ZodObject<{
             sessionId: z.ZodString;
             seq: z.ZodNumber;
+            part: z.ZodOptional<z.ZodString>;
             quote: z.ZodString;
         }, z.core.$strict>>;
     }, z.core.$strict>>>;
@@ -76,6 +80,7 @@ export type Citation = z.infer<typeof citationSchema>;
 export declare const storedCitationSchema: z.ZodObject<{
     sessionId: z.ZodString;
     seq: z.ZodNumber;
+    part: z.ZodOptional<z.ZodString>;
     quote: z.ZodString;
     observedAt: z.ZodISODateTime;
     kind: z.ZodEnum<{
@@ -106,6 +111,7 @@ export declare const factSchema: z.ZodObject<{
     sources: z.ZodArray<z.ZodObject<{
         sessionId: z.ZodString;
         seq: z.ZodNumber;
+        part: z.ZodOptional<z.ZodString>;
         quote: z.ZodString;
         observedAt: z.ZodISODateTime;
         kind: z.ZodEnum<{
@@ -140,6 +146,7 @@ export declare const visibleFactSchema: z.ZodUnion<readonly [z.ZodObject<{
     sources: z.ZodArray<z.ZodObject<{
         sessionId: z.ZodString;
         seq: z.ZodNumber;
+        part: z.ZodOptional<z.ZodString>;
         quote: z.ZodString;
         observedAt: z.ZodISODateTime;
         kind: z.ZodEnum<{
@@ -222,6 +229,7 @@ export declare const stateSchema: z.ZodObject<{
         sources: z.ZodArray<z.ZodObject<{
             sessionId: z.ZodString;
             seq: z.ZodNumber;
+            part: z.ZodOptional<z.ZodString>;
             quote: z.ZodString;
             observedAt: z.ZodISODateTime;
             kind: z.ZodEnum<{
@@ -242,6 +250,7 @@ export type MemoryState = z.infer<typeof stateSchema>;
 export interface EvidenceEvent {
     sessionId: string;
     seq: number;
+    part?: string;
     time: string;
     kind: 'user' | 'assistant' | 'tool';
     text: string;

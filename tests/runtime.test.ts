@@ -60,7 +60,15 @@ class ScriptedAdapter extends LlmAdapter {
     assert.equal(request.tools?.length ?? 0, 0, 'memory workers must not receive executable tools')
     const candidate = request.messages.filter(message => message.role === 'user').flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).find(text => text.startsWith('{"'))
     assert.ok(candidate, 'the worker request must carry a logged JSON payload')
-    const payload = payloadSchema.parse(JSON.parse(candidate))
+    const parsed = JSON.parse(candidate)
+    if (parsed.turns) {
+      const events = parsed.turns.flatMap((turn: { events: unknown[] }) => turn.events)
+      const user = events.find((event: { text: string }) => event.text.includes(instruction))
+      assert.ok(user)
+      yield* textResponse(JSON.stringify({ candidates: [{ category: 'procedure', content: memoryContent, evidence: [{ ref: user.ref, quote: instruction }] }], readRequests: [] }))
+      return
+    }
+    const payload = payloadSchema.parse(parsed)
     if (payload.proposal !== undefined) {
       yield* textResponse(JSON.stringify({ approved: true, reason: 'The project user supplied the scoped command.' }))
       return
@@ -150,7 +158,7 @@ test('real DSH sessions produce persistent memories and later logged recall with
 
     const sessions = await f.ctx.sessionQuery.listSessions()
     const workers = sessions.filter(record => record.header.id.startsWith('dreaming-worker-'))
-    assert.equal(workers.length, 2, 'extraction and semantic review each have an auditable session')
+    assert.equal(workers.length, 3, 'candidate extraction, merge and semantic review each have an auditable session')
     for (const record of workers) {
       assert.equal(record.persisted, true)
       assert.equal(record.live, false)
@@ -219,16 +227,24 @@ test('cancelling a live worker leaves memory unpublished and permits a clean ret
     const run = f.ctx.dreaming.run(f.projectRoot, cancellation.signal)
     const rejected = assert.rejects(run)
     await Promise.race([started, run.then(() => { throw new Error('The worker did not start before consolidation completed.') })])
+    const live = f.ctx.dreaming.runLog(f.projectRoot)!
+    assert.deepEqual(live.entries.map(entry => entry.stage), ['collect', 'extract'])
+    assert.equal(live.turns.length, 1)
+    assert.equal(live.turns[0].session, source.id)
+    assert.equal(live.turns[0].turn, source.session.snapshotEvents().find(event => event.type === 'turn/start')!.data.turn)
+    assert.equal(live.turns[0].preview, instruction)
     cancellation.abort(new Error('The user cancelled the memory pass.'))
     await rejected
     const failed = await f.ctx.dreaming.snapshot(f.projectRoot)
     assert.deepEqual(failed.runLog?.map(entry => entry.stage), ['collect', 'extract', 'failed'])
     assert.ok(failed.runLog?.at(-1)?.detail)
+    assert.equal(f.ctx.dreaming.runLog(f.projectRoot)!.entries.at(-1)?.stage, 'cancelled')
     assert.equal(observedAbort, true, 'cancellation must reach the actual provider request')
     f.adapter.responder = undefined
     const retry = await f.ctx.dreaming.run(f.projectRoot)
     assert.equal(retry.revision, 1)
     assert.equal(retry.created, 1)
+    assert.deepEqual(f.ctx.dreaming.runLog(f.projectRoot)!.entries.map(entry => entry.stage), ['collect', 'extract', 'extracted', 'merge', 'review', 'publish', 'done'])
   } finally {
     await f.close()
   }
@@ -342,7 +358,7 @@ test('a completed turn triggers automatic consolidation and records its successf
     assert.equal(status.revision, 1, 'automatic consolidation must publish memory without a manual run')
     assert.equal(status.facts, 1)
     assert.equal(status.lastRun?.error, null)
-    assert.equal(f.adapter.requests.filter(request => String(request.sessionId).startsWith('dreaming-worker-')).length, 2)
+    assert.equal(f.adapter.requests.filter(request => String(request.sessionId).startsWith('dreaming-worker-')).length, 3)
   } finally {
     await f.close()
   }
@@ -358,7 +374,7 @@ test('PTC callers keep their executor while memory workers expose neither tools 
     const result = await f.ctx.dreaming.run(f.projectRoot)
     assert.equal(result.created, 1)
     const workers = f.adapter.requests.filter(request => String(request.sessionId).startsWith('dreaming-worker-'))
-    assert.equal(workers.length, 2)
+    assert.equal(workers.length, 3)
     for (const worker of workers) assert.equal(worker.tools?.length ?? 0, 0)
     await send(source, 'Continue the original conversation.')
     const after = f.adapter.requests.findLast(request => request.sessionId === source.id)

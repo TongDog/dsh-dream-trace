@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis';
+import { type ImageBlock } from '@deepseek-ai/dsh-llm';
 import type { DreamingConfig } from './config.ts';
 declare module '@deepseek-ai/dsh-llm' {
     interface MessageSourceMap {
@@ -18,4 +19,4 @@ declare module '@deepseek-ai/dsh-llm' {
  * @param signal Caller and plugin lifecycle cancellation.
  * @returns The one model response, after a durable session flush.
  */
-export declare function generateInSession(ctx: Context, config: DreamingConfig, projectRoot: string, system: string, payload: string, signal: AbortSignal): Promise<string>;
+export declare function generateInSession(ctx: Context, config: DreamingConfig, projectRoot: string, system: string, payload: string, signal: AbortSignal, images?: ImageBlock[]): Promise<string>;

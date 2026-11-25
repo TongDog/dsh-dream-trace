@@ -10,7 +10,7 @@ import {
   type FactRequest, type LevelRequest, type ProjectRequest, type RollbackRequest, type SearchRequest, type UpdateCheckRequest, type VisibilityRequest,
 } from './ui-protocol.ts'
 
-export type DreamingUiOperations = Pick<DreamingService, 'organizeWiki' | 'listProjects' | 'snapshot' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>
+export type DreamingUiOperations = Pick<DreamingService, 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>
 
 declare module '@deepseek-ai/cordis' {
   interface Context { dreamingUi: DreamingUiBridge }
@@ -42,6 +42,10 @@ export class DreamingUiBridge extends TypertRemoteService {
 
   snapshot(request: ProjectRequest, signal: AbortSignal) {
     return this.scoped(projectRequest, request, signal, input => this.operations.snapshot(input.projectRoot))
+  }
+
+  runLog(request: ProjectRequest, signal: AbortSignal) {
+    return this.scoped(projectRequest, request, signal, async input => this.operations.runLog(input.projectRoot))
   }
 
   status(request: ProjectRequest, signal: AbortSignal) {

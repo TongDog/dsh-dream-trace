@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import type { DreamingService } from './index.ts';
 import { type FactRequest, type LevelRequest, type ProjectRequest, type RollbackRequest, type SearchRequest, type UpdateCheckRequest, type VisibilityRequest } from './ui-protocol.ts';
-export type DreamingUiOperations = Pick<DreamingService, 'organizeWiki' | 'listProjects' | 'snapshot' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>;
+export type DreamingUiOperations = Pick<DreamingService, 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>;
 declare module '@deepseek-ai/cordis' {
     interface Context {
         dreamingUi: DreamingUiBridge;
@@ -27,7 +27,7 @@ export declare class DreamingUiBridge extends TypertRemoteService {
     snapshot(request: ProjectRequest, signal: AbortSignal): Promise<{
         runLog: {
             at: string;
-            stage: "done" | "extract" | "validate" | "review" | "save" | "unchanged" | "collect" | "failed";
+            stage: "collect" | "extract" | "validate" | "review" | "save" | "done" | "unchanged" | "failed";
             detail?: string | undefined;
         }[] | undefined;
         wiki: {
@@ -52,6 +52,23 @@ export declare class DreamingUiBridge extends TypertRemoteService {
         autoRunAfterTurn: boolean;
         autoRunIntervalMinutes: number;
     }>;
+    runLog(request: ProjectRequest, signal: AbortSignal): Promise<{
+        turns: {
+            session: string;
+            turn: number;
+            preview: string;
+        }[];
+        entries: {
+            at: string;
+            stage: "collect" | "extract" | "review" | "done" | "failed" | "read" | "reextract" | "extracted" | "merge" | "publish" | "cancelled";
+            target?: {
+                session: string;
+                turn: number;
+            } | undefined;
+            index?: number | undefined;
+            total?: number | undefined;
+        }[];
+    } | null>;
     status(request: ProjectRequest, signal: AbortSignal): Promise<{
         projectRoot: string;
         storageDirectory: string;

@@ -6,7 +6,7 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { redactSecrets } from './core/security.ts'
-import type { EvidenceEvent, TranscriptBatch } from './core/types.ts'
+import { previewCost, type TurnBatch, type TurnEvent } from './turn-preview.ts'
 
 /** Query-only dependencies keep collection independent from a live Agent. */
 export type TranscriptQuery = Pick<SessionQueryEngine, 'listSessions' | 'readSession'>
@@ -22,7 +22,7 @@ export interface TranscriptOptions {
 
 /** Accounting describes evidence selection, including intentional scope exclusions. */
 export interface TranscriptCollection {
-  batches: TranscriptBatch[]
+  batches: TurnBatch[]
   sessionsRead: number
   eventsSelected: number
   charsSelected: number
@@ -107,10 +107,15 @@ export async function collectTranscripts(query: TranscriptQuery, options: Transc
     if (cursor >= snapshot.events.length) {
       throw new TranscriptError('INVALID_CURSOR', `Memory cursor for ${header.id} is beyond its current log; restore matching memory or reset this project's memory.`)
     }
+    // Read old message bodies only for the immediately preceding completed turn.
+    let backgroundStart = cursor
+    while (backgroundStart > 0 && snapshot.events[backgroundStart]?.type !== 'turn/start') backgroundStart--
     const inherited = snapshot.inheritedEventCount
     let allowed = true
-    let pending: { start: number; foreign: boolean; events: EvidenceEvent[] } | undefined
-    let batch: TranscriptBatch | undefined
+    let pending: { start: number; number: number; foreign: boolean; events: TurnEvent[] } | undefined
+    let batch: TurnBatch | undefined
+    let background: TurnEvent[] = []
+    let sessionCost = 0
     const toolNames = new Map<string, string>()
 
     for (const event of snapshot.events) {
@@ -120,17 +125,21 @@ export async function collectTranscripts(query: TranscriptQuery, options: Transc
         if (pending !== undefined && !allowed) pending.foreign = true
       }
       if (event.type === 'tool/call') toolNames.set(event.data.callId, event.data.name)
-      if (event.type === 'turn/start') pending = { start: event.seq, foreign: !allowed, events: [] }
+      if (event.type === 'turn/start') pending = { start: event.seq, number: event.data.turn, foreign: !allowed, events: [] }
       if (pending === undefined) continue
 
-      if (event.seq >= inherited && event.seq > cursor) {
-        const evidence = eventEvidence(event, header.id, toolNames)
+      if (event.seq >= inherited && event.seq >= backgroundStart) {
+        const evidence = eventEvidence(event, header.id, toolNames, pending.number)
         if (evidence !== undefined) pending.events.push(evidence)
       }
       if (event.type !== 'turn/end') continue
       const turn = pending
       pending = undefined
-      if (event.seq <= cursor || turn.start < inherited) continue
+      if (turn.start < inherited) continue
+      if (event.seq <= cursor) {
+        background = !turn.foreign && event.data.reason.kind === 'completed' ? turn.events.slice(-2) : []
+        continue
+      }
       if (event.data.reason.kind === 'interrupted' || event.data.reason.kind === 'forked') {
         result.skippedSyntheticTurns++
         continue
@@ -140,13 +149,15 @@ export async function collectTranscripts(query: TranscriptQuery, options: Transc
       }
       if (turn.foreign) result.skippedCrossProjectTurns++
       const additions = turn.foreign ? [] : turn.events
-      const next: TranscriptBatch = {
+      const next: TurnBatch = {
+        ...(background.length > 0 && { background }),
         sessionId: header.id,
         throughSeq: event.seq,
         events: [...(batch?.events ?? []), ...additions],
       }
       const selected = [...result.batches, next]
-      const chars = JSON.stringify(selected).length
+      const cost = additions.reduce((sum, e) => sum + previewCost(e), 0)
+      const chars = result.charsSelected + sessionCost + cost
       const eventCount = result.eventsSelected + next.events.length
       if (chars > options.maxChars || eventCount > options.maxEvents || selected.length > options.maxSessions) {
         if (batch !== undefined) result.batches.push(batch)
@@ -156,11 +167,13 @@ export async function collectTranscripts(query: TranscriptQuery, options: Transc
         result.deferred = true
         return accounting(result)
       }
+      sessionCost += cost
       batch = next
     }
     if (batch !== undefined) {
       result.batches.push(batch)
       result.eventsSelected += batch.events.length
+      result.charsSelected += sessionCost
     }
   }
   return accounting(result)
@@ -168,12 +181,13 @@ export async function collectTranscripts(query: TranscriptQuery, options: Transc
 
 function accounting(result: TranscriptCollection): TranscriptCollection {
   result.eventsSelected = result.batches.reduce((sum, batch) => sum + batch.events.length, 0)
-  result.charsSelected = JSON.stringify(result.batches).length
+  result.charsSelected = result.batches.reduce((sum, batch) => sum + batch.events.reduce((n, e) => n + previewCost(e), 0), 2)
   return result
 }
 
-function eventEvidence(event: SessionEvent, sessionId: string, toolNames: ReadonlyMap<string, string>): EvidenceEvent | undefined {
-  let kind: EvidenceEvent['kind']
+function eventEvidence(event: SessionEvent, sessionId: string, toolNames: ReadonlyMap<string, string>, turn: number): TurnEvent | undefined {
+  let kind: TurnEvent['kind']
+  let attachments: TurnEvent['attachments']
   let text: string
   switch (event.type) {
     case 'user/message':
@@ -181,6 +195,7 @@ function eventEvidence(event: SessionEvent, sessionId: string, toolNames: Readon
       if (event.data.source.kind !== 'user' || event.sourceEventSeqs !== undefined || event.surfaceOp !== 'append') return
       kind = 'user'
       text = textBlocks(event.data.content)
+      attachments = event.data.content.filter(block => block.type === 'file' || block.type === 'image')
       break
     case 'assistant/message':
       if (event.data.interrupted) return
@@ -203,6 +218,6 @@ function eventEvidence(event: SessionEvent, sessionId: string, toolNames: Readon
       // The event vocabulary is merge-extensible. Only explicit visible sources qualify.
       return
   }
-  if (text.trim().length === 0) return
-  return { sessionId, seq: event.seq, time: new Date(event.time).toISOString(), kind, text: redactSecrets(text) }
+  if (text.trim().length === 0 && !attachments?.length) return
+  return { turn, ...(attachments?.length && { attachments }), sessionId, seq: event.seq, time: new Date(event.time).toISOString(), kind, text: redactSecrets(text) }
 }

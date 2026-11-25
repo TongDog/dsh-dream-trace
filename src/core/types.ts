@@ -10,7 +10,7 @@ export class CoreError extends Error {
 }
 
 const id = z.string().min(1).max(256)
-export const citationSchema = z.object({ sessionId: id, seq: z.number().int().nonnegative(), quote: z.string().min(1).max(2000) }).strict()
+export const citationSchema = z.object({ sessionId: id, seq: z.number().int().nonnegative(), part: z.string().max(180).optional(), quote: z.string().min(1).max(2000) }).strict()
 export const levelSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)])
 export type MemoryLevel = z.infer<typeof levelSchema>
 const projectLevel = z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)])
@@ -80,7 +80,7 @@ export const stateSchema = z.object({
 }).strict()
 export type MemoryState = z.infer<typeof stateSchema>
 /** An observable event; private model reasoning must never be supplied. */
-export interface EvidenceEvent { sessionId: string; seq: number; time: string; kind: 'user' | 'assistant' | 'tool'; text: string }
+export interface EvidenceEvent { sessionId: string; seq: number; part?: string; time: string; kind: 'user' | 'assistant' | 'tool'; text: string }
 /** throughSeq is the immutable end of a completed prefix, including non-text events. */
 export interface TranscriptBatch { sessionId: string; throughSeq: number; events: EvidenceEvent[] }
 /** Every deployment-varying limit is supplied by the plugin configuration. */

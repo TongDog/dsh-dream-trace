@@ -19,6 +19,8 @@ export declare const configSchema: z.ZodObject<{
     maxOutputTokens: z.ZodDefault<z.ZodNumber>;
     runTimeoutSeconds: z.ZodDefault<z.ZodNumber>;
     searchLimit: z.ZodDefault<z.ZodNumber>;
+    turnConcurrency: z.ZodDefault<z.ZodNumber>;
+    allowImageReview: z.ZodDefault<z.ZodBoolean>;
     verify: z.ZodDefault<z.ZodBoolean>;
 }, z.core.$strict>;
 export type DreamingConfig = z.output<typeof configSchema>;
@@ -43,6 +45,8 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
     maxOutputTokens: Schema<number, number, "defined">;
     runTimeoutSeconds: Schema<number, number, "defined">;
     searchLimit: Schema<number, number, "defined">;
+    turnConcurrency: Schema<number, number, "defined">;
+    allowImageReview: Schema<boolean, boolean, "defined">;
     verify: Schema<boolean, boolean, "defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
     projectRoots: Schema<string[], string[], "defined">;
@@ -63,5 +67,7 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
     maxOutputTokens: Schema<number, number, "defined">;
     runTimeoutSeconds: Schema<number, number, "defined">;
     searchLimit: Schema<number, number, "defined">;
+    turnConcurrency: Schema<number, number, "defined">;
+    allowImageReview: Schema<boolean, boolean, "defined">;
     verify: Schema<boolean, boolean, "defined">;
 }>>, "plain">;

@@ -23,6 +23,8 @@ export const configSchema = z.object({
   maxOutputTokens: z.number().int().min(256).max(64000).default(6000),
   runTimeoutSeconds: z.number().int().min(1).max(3600).default(180),
   searchLimit: z.number().int().min(1).max(100).default(20),
+  turnConcurrency: z.number().int().min(1).max(16).default(3),
+  allowImageReview: z.boolean().default(false),
   verify: z.boolean().default(true),
 }).strict().refine(config => config.maxProposalChars + 1000 < config.maxInputChars, { message: 'maxInputChars must leave room for maxProposalChars plus at least 1000 characters of evidence.' })
 
@@ -49,5 +51,7 @@ export const Config = Schema.object({
   maxOutputTokens: Schema.number().default(6000),
   runTimeoutSeconds: Schema.number().default(180),
   searchLimit: Schema.number().default(20),
+  turnConcurrency: Schema.number().min(1).max(16).default(3).description('Maximum concurrent turn extraction workers per project.'),
+  allowImageReview: Schema.boolean().default(false).description('Allow requested images to be sent to the configured model for visual interpretation. Otherwise use local OCR.'),
   verify: Schema.boolean().default(true).description('Require a separate semantic review before committing proposed memory.'),
 })

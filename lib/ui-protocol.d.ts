@@ -44,18 +44,49 @@ declare const updateStatusResult: z.ZodObject<{
 declare const runLogEntry: z.ZodObject<{
     at: z.ZodISODateTime;
     stage: z.ZodEnum<{
-        done: "done";
+        collect: "collect";
         extract: "extract";
         validate: "validate";
         review: "review";
         save: "save";
+        done: "done";
         unchanged: "unchanged";
-        collect: "collect";
         failed: "failed";
     }>;
     detail: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
 export type RunLogEntry = z.infer<typeof runLogEntry>;
+declare const runLogResult: z.ZodNullable<z.ZodObject<{
+    turns: z.ZodArray<z.ZodObject<{
+        session: z.ZodString;
+        turn: z.ZodNumber;
+        preview: z.ZodString;
+    }, z.core.$strict>>;
+    entries: z.ZodArray<z.ZodObject<{
+        at: z.ZodISODateTime;
+        stage: z.ZodEnum<{
+            collect: "collect";
+            extract: "extract";
+            review: "review";
+            done: "done";
+            failed: "failed";
+            read: "read";
+            reextract: "reextract";
+            extracted: "extracted";
+            merge: "merge";
+            publish: "publish";
+            cancelled: "cancelled";
+        }>;
+        target: z.ZodOptional<z.ZodObject<{
+            session: z.ZodString;
+            turn: z.ZodNumber;
+        }, z.core.$strict>>;
+        index: z.ZodOptional<z.ZodNumber>;
+        total: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>>;
+}, z.core.$strict>>;
+export type RunLog = NonNullable<z.infer<typeof runLogResult>>;
+export type LogStep = Omit<RunLog['entries'][number], 'at'>;
 declare const statusResult: z.ZodObject<{
     projectRoot: z.ZodString;
     storageDirectory: z.ZodString;
@@ -94,13 +125,13 @@ declare const snapshotResult: z.ZodObject<{
     runLog: z.ZodOptional<z.ZodArray<z.ZodObject<{
         at: z.ZodISODateTime;
         stage: z.ZodEnum<{
-            done: "done";
+            collect: "collect";
             extract: "extract";
             validate: "validate";
             review: "review";
             save: "save";
+            done: "done";
             unchanged: "unchanged";
-            collect: "collect";
             failed: "failed";
         }>;
         detail: z.ZodOptional<z.ZodString>;
@@ -132,6 +163,7 @@ declare const snapshotResult: z.ZodObject<{
         sources: z.ZodArray<z.ZodObject<{
             sessionId: z.ZodString;
             seq: z.ZodNumber;
+            part: z.ZodOptional<z.ZodString>;
             quote: z.ZodString;
             observedAt: z.ZodISODateTime;
             kind: z.ZodEnum<{
@@ -191,6 +223,7 @@ export interface DreamingUiRemote {
     projects(signal?: AbortSignal): Promise<RemoteResult<string[]>>;
     checkUpdate(request: UpdateCheckRequest, signal?: AbortSignal): Promise<RemoteResult<UpdateStatus>>;
     snapshot(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<MemorySnapshot>>;
+    runLog(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<RunLog | null>>;
     status(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<MemoryStatus>>;
     search(request: SearchRequest, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof visibleFactSchema>[]>>;
     read(request: FactRequest, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof visibleFactSchema>>>;

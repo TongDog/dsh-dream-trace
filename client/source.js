@@ -35,6 +35,7 @@ window.__ModuleLoader__.load({
 @media(forced-colors:active){.dreaming-switch{appearance:auto}.dreaming-switch:before{display:none}}
 .dreaming-list-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}.dreaming-list-meta label{display:inline-flex;align-items:center;gap:6px}
 .dreaming-empty{padding:42px 22px;text-align:center;border:1px dashed var(--dsw-alias-border-l2);border-radius:12px;color:var(--dsw-alias-label-secondary)}.dreaming-empty strong{display:block;color:var(--dsw-alias-label-primary);margin-bottom:8px}.dreaming-empty svg{margin-bottom:12px}.dreaming-message{padding:12px 15px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);margin-bottom:14px;overflow-wrap:anywhere}.dreaming-error{color:var(--dsw-alias-state-error-primary)}.dreaming-confirm{margin-top:15px;padding:15px;border:1px solid var(--dsw-alias-state-warn-primary);border-radius:10px}.dreaming-confirm .dreaming-actions{margin-top:12px}.dreaming-history{display:grid;gap:10px}.dreaming-history-row{display:flex;align-items:center;gap:18px;justify-content:space-between;padding:16px 20px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px}.dreaming-history-row strong{font-size:16px}.dreaming-history-row .dreaming-muted{margin-top:3px}.dreaming-caption{margin:14px 0!important}.dreaming-spin{display:inline-block;animation:dreaming-pulse 1.4s ease-in-out infinite}@keyframes dreaming-pulse{50%{opacity:.4}}@media(prefers-reduced-motion:reduce){.dreaming-spin{animation:none}}@media(max-width:900px){.dreaming-page{padding:22px 20px}.dreaming-workspace{grid-template-columns:1fr}.dreaming-list{max-height:380px}.dreaming-stats{gap:8px}.dreaming-stat{padding:12px}.dreaming-top .dreaming-actions{flex-wrap:wrap}}@media(max-width:480px){.dreaming-stats{grid-template-columns:repeat(2,1fr)}.dreaming-page{padding:18px 12px}.dreaming-history-row{align-items:flex-start;flex-wrap:wrap}}
+.dreaming-turns,.dreaming-stage-log{margin:10px 0 20px;padding-inline-start:22px;overflow-wrap:anywhere}.dreaming-turns li,.dreaming-stage-log li{margin:6px 0}.dreaming-stage-log time{font-variant-numeric:tabular-nums}
 .dreaming-version{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
 .dreaming-update{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border-color:var(--dsw-alias-brand-primary)}.dreaming-update>div{min-width:0}.dreaming-update p{margin-top:4px!important}.dreaming-update .dreaming-actions{margin-left:auto}.dreaming-update a{text-decoration:none;display:inline-flex;align-items:center}.dreaming-update-note{overflow-wrap:anywhere;margin-bottom:12px!important}
 `;
@@ -48,6 +49,52 @@ window.__ModuleLoader__.load({
       const [sentence] = fact.content.trim().split(/(?<=[。！？])|(?<=[.!?])\s+|[\r\n]+/u, 1);
       const chars = Array.from(sentence);
       return chars.length <= 160 ? sentence : chars.slice(0, 159).join('').trimEnd() + '…';
+    }
+    function RunLog({ project, t, call, busy }) {
+      const [log, setLog] = useState(undefined);
+      const [error, setError] = useState('');
+      useEffect(() => {
+        let disposed = false;
+        let timer;
+        async function poll() {
+          let delay = 1000;
+          try {
+            const value = await call('runLog', { projectRoot: project });
+            if (disposed) return;
+            setLog(value);
+            setError('');
+            if (!busy && (!value || ['done', 'failed', 'cancelled'].includes(value.entries.at(-1)?.stage))) delay = 3000;
+          } catch (e) {
+            if (disposed) return;
+            setError(e?.message || String(e));
+            delay = 3000;
+          }
+          timer = setTimeout(poll, delay);
+        }
+        void poll();
+        return () => { disposed = true; clearTimeout(timer); };
+      }, [project, call, busy]);
+      const latest = log?.entries.at(-1);
+      const label = item => `${item.session} · Turn ${item.turn}`;
+      const stepText = item => [t(`stage.${item.stage}`), item.index && `${item.index}/${item.total}`, item.target && label(item.target)].filter(Boolean).join(' · ');
+      const turnStages = new Map();
+      for (const entry of log?.entries ?? []) if (entry.target) turnStages.set(label(entry.target), entry.stage);
+      return h('section', { className: 'dreaming-run-log', 'aria-label': t('runLog') },
+        error && h('p', { className: 'dreaming-error', role: 'alert' }, error),
+        latest ? h(React.Fragment, null,
+          h('h3', { role: 'status' }, stepText(latest)),
+          h('p', { className: 'dreaming-caption dreaming-muted' }, `${t('reviewTurns')} · ${log.turns.length}`),
+          log.turns.length > 0 && h('ul', { className: 'dreaming-turns' }, log.turns.map(turn => {
+            const stage = turnStages.get(label(turn)) ?? (['failed', 'cancelled'].includes(latest.stage) ? 'cancelled' : 'queued');
+            return h('li', { key: JSON.stringify([turn.session, turn.turn]) },
+              h('strong', null, label(turn)), ' ',
+              h('span', { className: 'dreaming-badge' }, t(`stage.${stage}`)),
+              turn.preview && h('p', { className: 'dreaming-muted' }, turn.preview));
+          })),
+          h('h3', null, t('stageLog')),
+          h('ol', { className: 'dreaming-stage-log' }, log.entries.map((entry, i) => h('li', { key: i },
+            h('time', { dateTime: entry.at }, new Date(entry.at).toLocaleTimeString()), ' · ', stepText(entry)))))
+        : h('p', { className: 'dreaming-muted' }, t(log === undefined ? 'loading' : 'noRunLog')));
     }
     function Page({ t, api }) {
       const [projects, setProjects] = useState(null);
@@ -153,6 +200,7 @@ window.__ModuleLoader__.load({
         const root = project;
         setBusy(method);
         if (method === 'run') setSnapshot(previous => previous && { ...previous, runLog: [] });
+        if (method === 'run') setTab('runLog');
         setError('');
         setNotice(null);
         setConfirmation(null);
@@ -230,8 +278,8 @@ window.__ModuleLoader__.load({
                 new Date(entry.at).toLocaleTimeString(), ' · ', t('runStage.' + entry.stage), entry.detail && ' · ' + entry.detail))))),
           h('div', { className: 'dreaming-stats' },
             ...[['activeCount', all.filter(f => f.status !== 'stale').length], ['supportedCount', all.filter(f => f.status === 'supported').length], ['uncertainCount', all.filter(f => f.status === 'uncertain').length], ['revision', `#${snapshot.revision}`]].map(([label, count]) => h('div', { className: 'dreaming-stat', key: label }, h('span', null, t(label)), h('strong', null, count)))),
-          h('div', { className: 'dreaming-tabs', 'aria-label': t('views') }, ...['memories', 'wiki', 'history'].map(value => h('button', { type: 'button', key: value, className: 'dreaming-tab', 'aria-pressed': tab === value, onClick: () => { setTab(value); setConfirmation(null); } }, t(value)))),
-          tab === 'memories' ? h('div', { className: 'dreaming-workspace' },
+          h('div', { className: 'dreaming-tabs', 'aria-label': t('views') }, ...['memories', 'wiki', 'runLog', 'history'].map(value => h('button', { type: 'button', key: value, className: 'dreaming-tab', 'aria-pressed': tab === value, onClick: () => { setTab(value); setConfirmation(null); } }, t(value)))),
+          tab === 'runLog' ? h(RunLog, { key: project, project, t, call, busy }) : tab === 'memories' ? h('div', { className: 'dreaming-workspace' },
             h('div', null,
               h('div', { className: 'dreaming-filters' },
                 h('input', { type: 'search', className: 'dreaming-search', value: query, onChange: e => setQuery(e.target.value), placeholder: t('search'), 'aria-label': t('search') }),

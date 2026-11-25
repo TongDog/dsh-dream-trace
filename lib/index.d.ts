@@ -2,7 +2,7 @@ import { Context, Service } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { type ConfigInput, type DreamingConfig } from './config.ts';
 import { type MemoryLevel } from './core/index.ts';
-import type { UpdateStatus } from './ui-protocol.ts';
+import type { RunLog, UpdateStatus } from './ui-protocol.ts';
 export { Config } from './config.ts';
 export type { DreamingConfig, ConfigInput } from './config.ts';
 declare module '@deepseek-ai/cordis' {
@@ -36,6 +36,8 @@ export declare class DreamingService extends Service {
         maxOutputTokens: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         runTimeoutSeconds: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         searchLimit: import("@deepseek-ai/schemastery").default<number, number, "defined">;
+        turnConcurrency: import("@deepseek-ai/schemastery").default<number, number, "defined">;
+        allowImageReview: import("@deepseek-ai/schemastery").default<boolean, boolean, "defined">;
         verify: import("@deepseek-ai/schemastery").default<boolean, boolean, "defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
         projectRoots: import("@deepseek-ai/schemastery").default<string[], string[], "defined">;
@@ -56,6 +58,8 @@ export declare class DreamingService extends Service {
         maxOutputTokens: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         runTimeoutSeconds: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         searchLimit: import("@deepseek-ai/schemastery").default<number, number, "defined">;
+        turnConcurrency: import("@deepseek-ai/schemastery").default<number, number, "defined">;
+        allowImageReview: import("@deepseek-ai/schemastery").default<boolean, boolean, "defined">;
         verify: import("@deepseek-ai/schemastery").default<boolean, boolean, "defined">;
     }>>, "plain">;
     readonly config: DreamingConfig;
@@ -64,6 +68,7 @@ export declare class DreamingService extends Service {
     private readonly lifecycle;
     private readonly operations;
     private readonly runLogs;
+    private readonly turnLogs;
     private readonly lastRuns;
     private readonly delays;
     private updateCheck;
@@ -86,6 +91,7 @@ export declare class DreamingService extends Service {
     organizeWiki(projectRoot: string, signal?: AbortSignal): Promise<{
         revision: number;
     }>;
+    runLog(projectRoot: string): RunLog | null;
     /** Current revision, recent failures and available rollback targets. */
     status(projectRoot: string): Promise<{
         projectRoot: string;
@@ -110,7 +116,7 @@ export declare class DreamingService extends Service {
     snapshot(projectRoot: string): Promise<{
         runLog: {
             at: string;
-            stage: "done" | "extract" | "validate" | "review" | "save" | "unchanged" | "collect" | "failed";
+            stage: "collect" | "extract" | "validate" | "review" | "save" | "done" | "unchanged" | "failed";
             detail?: string | undefined;
         }[] | undefined;
         wiki: {

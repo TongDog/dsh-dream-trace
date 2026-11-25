@@ -545,3 +545,19 @@ test('paused observations stay out of recall and model review, and duplicate pro
     assert.deepEqual(searchMemory(result, '', 4).map(fact => fact.title), ['Output format'])
   } finally { await f.cleanup() }
 })
+
+test('merging turn candidates keeps attachment citations distinct from the parent user message', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  const source = { ...batch.events[0], kind: 'user' as const, text: 'See the manual' }
+  const file = { ...source, part: 'attachment:p2:0', kind: 'tool' as const, text: 'Use the project runner.' }
+  const evidence = { sessionId: file.sessionId, seq: file.seq, part: file.part, quote: file.text }
+  const candidate = { category: 'procedure', content: file.text, evidence: [evidence] }
+  const prepare = async () => ({ events: [source, file], candidates: [candidate] })
+  const proposed = { updates: [{ ...proposal.updates[0], evidence: [evidence] }], retire: [] }
+  const invalid = { updates: [{ ...proposal.updates[0], evidence: [{ ...evidence, part: undefined }] }], retire: [] }
+  await assert.rejects(new DreamEngine(f.store, config, responses(invalid)).run([batch], undefined, undefined, prepare), code('UNSUPPORTED_EVIDENCE'))
+  assert.deepEqual((await f.store.read()).cursors, {})
+  await new DreamEngine(f.store, config, responses(proposed, { approved: true, reason: 'Scoped.' })).run([batch], undefined, undefined, prepare)
+  assert.deepEqual((await f.store.read()).facts[0].sources[0], { ...evidence, kind: 'tool', observedAt: file.time })
+})

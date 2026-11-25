@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, type ImageBlock } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -27,7 +27,7 @@ declare module '@deepseek-ai/dsh-llm' {
  * @param signal Caller and plugin lifecycle cancellation.
  * @returns The one model response, after a durable session flush.
  */
-export async function generateInSession(ctx: Context, config: DreamingConfig, projectRoot: string, system: string, payload: string, signal: AbortSignal): Promise<string> {
+export async function generateInSession(ctx: Context, config: DreamingConfig, projectRoot: string, system: string, payload: string, signal: AbortSignal, images: ImageBlock[] = []): Promise<string> {
   signal.throwIfAborted()
   const handle = await ctx.agents.create({
     sessionId: SessionId(`dreaming-worker-${randomUUID()}`),
@@ -49,7 +49,7 @@ export async function generateInSession(ctx: Context, config: DreamingConfig, pr
   signal.addEventListener('abort', cancel, { once: true })
   try {
     signal.throwIfAborted()
-    agent.followup(createUserMessage({ content: [{ type: 'text', text: payload }], source: { kind: 'dreaming-input' } }))
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: payload }, ...images], source: { kind: 'dreaming-input' } }))
     // This dedicated Agent receives exactly one input and is never exposed for reuse.
     await agent.whenIdle()
     signal.throwIfAborted()

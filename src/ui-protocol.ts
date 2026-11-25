@@ -24,6 +24,17 @@ const runLogEntry = z.object({
   detail: z.string().optional(),
 }).strict()
 export type RunLogEntry = z.infer<typeof runLogEntry>
+const turnLabel = z.object({ session: id, turn: count }).strict()
+const stage = z.enum(['collect', 'extract', 'read', 'reextract', 'extracted', 'merge', 'review', 'publish', 'done', 'cancelled', 'failed'])
+const logEntry = z.object({
+  at: z.iso.datetime(), stage, target: turnLabel.optional(), index: count.optional(), total: count.optional(),
+}).strict()
+const runLogResult = z.object({
+  turns: z.array(turnLabel.extend({ preview: z.string().max(120) })),
+  entries: z.array(logEntry),
+}).strict().nullable()
+export type RunLog = NonNullable<z.infer<typeof runLogResult>>
+export type LogStep = Omit<RunLog['entries'][number], 'at'>
 const statusResult = z.object({
   projectRoot: root, storageDirectory: z.string(), revision: count, facts: count, running: z.boolean(),
   lastRun: z.object({ at: z.iso.datetime(), error: z.string().nullable() }).strict().nullable(),
@@ -52,6 +63,7 @@ export interface DreamingUiRemote {
   projects(signal?: AbortSignal): Promise<RemoteResult<string[]>>
   checkUpdate(request: UpdateCheckRequest, signal?: AbortSignal): Promise<RemoteResult<UpdateStatus>>
   snapshot(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<MemorySnapshot>>
+  runLog(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<RunLog | null>>
   status(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<MemoryStatus>>
   search(request: SearchRequest, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof visibleFactSchema>[]>>
   read(request: FactRequest, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof visibleFactSchema>>>
@@ -80,6 +92,7 @@ const definitions = {
   projects: { result: z.array(root) },
   checkUpdate: { request: updateCheckRequest, result: updateStatusResult },
   snapshot: { request: projectRequest, result: snapshotResult },
+  runLog: { request: projectRequest, result: runLogResult },
   status: { request: projectRequest, result: statusResult },
   search: { request: searchRequest, result: z.array(visibleFactSchema) },
   read: { request: factRequest, result: visibleFactSchema },

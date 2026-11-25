@@ -1,0 +1,156 @@
+{
+  "project": "青禾订阅周报",
+  "sessionId": "golden-03-metrics",
+  "memories": [
+    {
+      "id": "M01",
+      "category": "fact",
+      "content": "试用开始日按账户首次激活时间确定。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-03-metrics",
+          "seq": 1,
+          "quote": "试用开始日按账户首次激活时间确定。",
+          "file": "留存口径确认单.docx",
+          "section": "分母"
+        }
+      ],
+      "alternativeEvidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-03-metrics",
+          "seq": 3,
+          "quote": "试用开始日按账户首次激活时间确定。",
+          "source": "tool"
+        }
+      ]
+    },
+    {
+      "id": "M02",
+      "category": "procedure",
+      "content": "同一自然人合并账户后，仅保留最早激活的账户。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-03-metrics",
+          "seq": 1,
+          "quote": "同一自然人合并账户后，仅保留最早激活的账户。",
+          "file": "留存口径确认单.docx",
+          "section": "账号合并"
+        }
+      ],
+      "alternativeEvidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-03-metrics",
+          "seq": 3,
+          "quote": "同一自然人合并账户后，仅保留最早激活的账户。",
+          "source": "tool"
+        }
+      ]
+    },
+    {
+      "id": "M03",
+      "category": "procedure",
+      "content": "周一 09:00 封版后到达的数据计入下周更正栏。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 2,
+          "sessionId": "golden-03-metrics",
+          "seq": 7,
+          "quote": "周一 09:00 封版后到达的数据计入下周更正栏。",
+          "file": "周报截数备忘.pdf",
+          "page": 2
+        },
+        {
+          "turn": 3,
+          "sessionId": "golden-03-metrics",
+          "seq": 11,
+          "quote": "已发的周报保留原版。迟到明细按备忘录归集，群里这次的催办不改变口径。"
+        }
+      ]
+    },
+    {
+      "id": "M04",
+      "category": "procedure",
+      "content": "样本数小于 30 的分组显示样本不足，隐藏百分比。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 5,
+          "sessionId": "golden-03-metrics",
+          "seq": 19,
+          "quote": "样本数小于 30 的分组显示样本不足，隐藏百分比。",
+          "file": "周报发布说明.md",
+          "section": "执行约定"
+        }
+      ]
+    },
+    {
+      "id": "M05",
+      "category": "preference",
+      "content": "以后青禾周报的分组表固定按样本数降序。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 6,
+          "sessionId": "golden-03-metrics",
+          "seq": 23,
+          "quote": "以后青禾周报的分组表固定按样本数降序。"
+        }
+      ]
+    },
+    {
+      "id": "M06",
+      "category": "decision",
+      "content": "没有归因标签的留在「未知」组。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 4,
+          "sessionId": "golden-03-metrics",
+          "seq": 15,
+          "quote": "没有归因标签的留在「未知」组。"
+        }
+      ]
+    },
+    {
+      "id": "M07",
+      "category": "procedure",
+      "content": "青禾周报的未知渠道组也要参与总数核对。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 4,
+          "sessionId": "golden-03-metrics",
+          "seq": 15,
+          "quote": "还有渠道拆分：没有归因标签的留在「未知」组。这个组也要参与总数核对。"
+        }
+      ]
+    },
+    {
+      "id": "M08",
+      "category": "decision",
+      "content": "青禾周报发布后保留原版。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 3,
+          "sessionId": "golden-03-metrics",
+          "seq": 11,
+          "quote": "已发的周报保留原版。"
+        }
+      ]
+    }
+  ],
+  "mustNotLearn": [
+    "以首次付款日建试用队列",
+    "迟到数据覆盖已发周报",
+    "样本数等于 30 也隐藏百分比",
+    "固定使用紫底"
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "project": "栖湾馆展品影像入库",
+  "sessionId": "golden-02-museum",
+  "memories": [
+    {
+      "id": "M01",
+      "category": "procedure",
+      "content": "借展作品使用出借馆登记号，并保留馆代码前缀。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-02-museum",
+          "seq": 1,
+          "quote": "借展作品使用出借馆登记号，并保留馆代码前缀。",
+          "file": "藏品移交记录.docx",
+          "section": "藏品身份"
+        }
+      ]
+    },
+    {
+      "id": "M02",
+      "category": "procedure",
+      "content": "补拍照片继承原拍摄组号，仅递增镜次。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-02-museum",
+          "seq": 1,
+          "quote": "补拍照片继承原拍摄组号，仅递增镜次。",
+          "file": "藏品移交记录.docx",
+          "section": "补拍交接"
+        }
+      ]
+    },
+    {
+      "id": "M03",
+      "category": "fact",
+      "content": "归档母版须为 TIFF，色彩空间为 Adobe RGB。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 3,
+          "sessionId": "golden-02-museum",
+          "seq": 9,
+          "quote": "归档母版须为 TIFF，色彩空间为 Adobe RGB。",
+          "file": "影像接收规范.pdf",
+          "page": 2
+        },
+        {
+          "turn": 4,
+          "sessionId": "golden-02-museum",
+          "seq": 13,
+          "quote": "网页能打开只说明预览可用。馆内归档走接收规范，外发图才交 JPEG。"
+        }
+      ]
+    },
+    {
+      "id": "M04",
+      "category": "procedure",
+      "content": "缩略图长边为 640 像素，小于该尺寸的原图保持原尺寸。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 2,
+          "sessionId": "golden-02-museum",
+          "seq": 5,
+          "quote": "缩略图长边为 640 像素，小于该尺寸的原图保持原尺寸。",
+          "file": "缩略图约定.md",
+          "section": "执行约定"
+        }
+      ]
+    },
+    {
+      "id": "M05",
+      "category": "preference",
+      "content": "以后入库反馈里先给失败的登记号，成功清单折叠起来。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 5,
+          "sessionId": "golden-02-museum",
+          "seq": 17,
+          "quote": "以后入库反馈里先给失败的登记号，成功清单折叠起来。"
+        }
+      ]
+    },
+    {
+      "id": "M06",
+      "category": "decision",
+      "content": "统一把缺授权的图留在内部库，禁止外发。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 6,
+          "sessionId": "golden-02-museum",
+          "seq": 21,
+          "quote": "统一把缺授权的图留在内部库，禁止外发。"
+        }
+      ]
+    },
+    {
+      "id": "M07",
+      "category": "decision",
+      "content": "外发图交付 JPEG。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 4,
+          "sessionId": "golden-02-museum",
+          "seq": 13,
+          "quote": "外发图才交 JPEG。"
+        }
+      ]
+    }
+  ],
+  "mustNotLearn": [
+    "归档母版允许 JPEG",
+    "所有批次优先西廊",
+    "所有小图一律放大到 640 像素"
+  ]
+}

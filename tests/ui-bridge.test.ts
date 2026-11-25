@@ -165,16 +165,18 @@ test('the bridge rejects guest users, path substitution, unknown fields, and mal
   try {
     const ui = f.client.remote.dreamingUi
     f.host.remoteAccess.registerPolicy('dreaming-test-guest', { bindings: () => [{
-      resource: { kind: 'global' }, role: { name: 'test-broad-grant', resource: 'global', actions: ['dreamingUi/projects', 'dreamingUi/snapshot', 'dreamingUi/forget', 'dreamingUi/setLevel', 'dreamingUi/setVisibility'] },
+      resource: { kind: 'global' }, role: { name: 'test-broad-grant', resource: 'global', actions: ['dreamingUi/projects', 'dreamingUi/snapshot', 'dreamingUi/runLog', 'dreamingUi/forget', 'dreamingUi/setLevel', 'dreamingUi/setVisibility'] },
     }] })
     f.setPeer({ kind: 'dreaming-test-guest' })
     failure(await ui.projects(), 'dreaming/forbidden')
+    failure(await ui.runLog({ projectRoot: f.projectRoot }), 'dreaming/forbidden')
     failure(await ui.setVisibility({ projectRoot: f.projectRoot, id: 'first', visible: false, expectedRevision: 1 }), 'dreaming/forbidden')
     failure(await ui.setLevel({ projectRoot: f.projectRoot, id: 'first', level: 1, expectedRevision: 1 }), 'dreaming/forbidden')
     failure(await ui.snapshot({ projectRoot: f.projectRoot }), 'dreaming/forbidden')
     failure(await ui.forget({ projectRoot: f.projectRoot, id: 'first' }), 'dreaming/forbidden')
     f.setPeer({ kind: 'owner' })
     for (const projectRoot of ['/', `${f.projectRoot}/..`, `${f.projectRoot}/`, `${f.projectRoot}-sibling`, f.store.directory]) {
+      failure(await ui.runLog({ projectRoot }), 'dreaming/project-not-enabled')
       failure(await ui.snapshot({ projectRoot }), 'dreaming/project-not-enabled')
       failure(await ui.forget({ projectRoot, id: 'first' }), 'dreaming/project-not-enabled')
     }
@@ -187,6 +189,32 @@ test('the bridge rejects guest users, path substitution, unknown fields, and mal
     assert.equal((await f.store.read()).revision, 1)
     assert.equal((await f.store.read()).facts.length, 3)
   } finally { await f.close() }
+})
+
+test('owner can poll the log through the gateway while the run RPC is still pending', { timeout: 15000 }, async t => {
+  const f = await fixture()
+  t.after(f.close)
+  const ui = f.client.remote.dreamingUi
+  const request = { projectRoot: f.projectRoot }
+  let markEntered!: () => void
+  let resume!: () => void
+  const entered = new Promise<void>(resolve => { markEntered = resolve })
+  const release = new Promise<void>(resolve => { resume = resolve })
+  const query = f.host.sessionQuery
+  const listSessions = query.listSessions.bind(query)
+  t.mock.method(query, 'listSessions', async (signal: AbortSignal) => {
+    markEntered()
+    await release
+    return listSessions(signal)
+  })
+  const run = ui.run(request)
+  try {
+    await entered
+    assert.deepEqual(value(await ui.runLog(request))?.entries.map(step => step.stage), ['collect'])
+    assert.equal(value(await ui.runLog({ projectRoot: f.secondRoot })), null)
+  } finally { resume() }
+  value(await run)
+  assert.equal(value(await ui.runLog(request))?.entries.at(-1)?.stage, 'done')
 })
 
 test('UI and registered model tools share read, run, forget and rollback semantics and surface failure reasons', { timeout: 30000 }, async () => {

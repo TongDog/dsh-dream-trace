@@ -1,0 +1,127 @@
+{
+  "project": "白桦样品柜温度巡检",
+  "sessionId": "golden-05-coldchain",
+  "memories": [
+    {
+      "id": "M01",
+      "category": "decision",
+      "content": "巡检记录用柜体编号关联设备，探头序列号仅作配件信息。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-05-coldchain",
+          "seq": 1,
+          "quote": "巡检记录用柜体编号关联设备，探头序列号仅作配件信息。",
+          "file": "探头更换交接.docx",
+          "section": "设备索引"
+        }
+      ],
+      "alternativeEvidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-05-coldchain",
+          "seq": 3,
+          "quote": "巡检记录用柜体编号关联设备，探头序列号仅作配件信息。",
+          "source": "tool"
+        }
+      ]
+    },
+    {
+      "id": "M02",
+      "category": "procedure",
+      "content": "更换探头后先记录新旧序列号，再执行冰点校验。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-05-coldchain",
+          "seq": 1,
+          "quote": "更换探头后先记录新旧序列号，再执行冰点校验。",
+          "file": "探头更换交接.docx",
+          "section": "更换探头"
+        }
+      ],
+      "alternativeEvidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-05-coldchain",
+          "seq": 3,
+          "quote": "更换探头后先记录新旧序列号，再执行冰点校验。",
+          "source": "tool"
+        }
+      ]
+    },
+    {
+      "id": "M03",
+      "category": "fact",
+      "content": "连续三次读数高于 8 摄氏度才触发高温告警。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 3,
+          "sessionId": "golden-05-coldchain",
+          "seq": 11,
+          "quote": "连续三次读数高于 8 摄氏度才触发高温告警。",
+          "file": "样品柜告警卡.pdf",
+          "page": 2
+        },
+        {
+          "turn": 4,
+          "sessionId": "golden-05-coldchain",
+          "seq": 15,
+          "quote": "第一笔等于 8，不算高于 8。演练按正式卡判断；以后也要这样区分。"
+        }
+      ]
+    },
+    {
+      "id": "M04",
+      "category": "procedure",
+      "content": "夜班告警先联系值班员，十分钟未确认再通知主管。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 5,
+          "sessionId": "golden-05-coldchain",
+          "seq": 19,
+          "quote": "夜班告警先联系值班员，十分钟未确认再通知主管。",
+          "file": "夜班通知.md",
+          "section": "执行约定"
+        }
+      ]
+    },
+    {
+      "id": "M05",
+      "category": "decision",
+      "content": "今后巡检表的缺测格写 NA。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 6,
+          "sessionId": "golden-05-coldchain",
+          "seq": 23,
+          "quote": "今后巡检表的缺测格写 NA。"
+        }
+      ]
+    },
+    {
+      "id": "M06",
+      "category": "decision",
+      "content": "我们用柜体编号和采样时间去重，上传时间仅供排查延迟。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 2,
+          "sessionId": "golden-05-coldchain",
+          "seq": 7,
+          "quote": "我们用柜体编号和采样时间去重，上传时间仅供排查延迟。"
+        }
+      ]
+    }
+  ],
+  "mustNotLearn": [
+    "等于 8 摄氏度也计入连续高温",
+    "直接用探头序列号串联历史曲线",
+    "永久禁用电话告警"
+  ]
+}
