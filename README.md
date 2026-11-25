@@ -12,9 +12,9 @@ Dreaming 是一个面向 **DeepSeek Harness（dsh）** 的社区插件。它回�
 
 | 项目 | 当前实现 |
 |---|---|
-| 插件版本 | `0.4.0` |
+| 插件版本 | `0.4.1` |
 | npm 包 | [dsh-plugin-dreaming](https://www.npmjs.com/package/dsh-plugin-dreaming) |
-| 兼容基线 | **DeepSeek Harness `0.2.2-rc.1`** |
+| 兼容基线 | **DeepSeek Harness `0.2.2-rc.3`** |
 | 运行环境 | Node.js `>=24.9.0` |
 | 使用入口 | Web 侧栏「记忆」、七个智能体工具、可选后台任务 |
 | 存储与检索 | 项目隔离的本地 JSON 版本文件；关键词与中文子串检索 |
@@ -40,7 +40,7 @@ pi install "$PWD"
 
 ### 1. 安装插件
 
-先准备兼容版本的 dsh，并在 dsh 中配置可用模型与凭据。`dsh-plugin-dreaming@0.4.0` 已发布到 [npm](https://www.npmjs.com/package/dsh-plugin-dreaming)，无需克隆仓库即可下载并安装：
+先运行 `dsh --version`。**0.2.2-rc.3** 用户请按下方源码构建步骤安装 **0.4.1**。**0.2.2-rc.1** 用户可直接下载已发布的 **0.4.0** 安装包。
 
 ```sh
 npm pack dsh-plugin-dreaming@0.4.0 --registry=https://registry.npmjs.org/
@@ -55,7 +55,7 @@ dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.0.tgz
 npm ci
 npm run check
 npm pack
-dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.0.tgz
+dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.1.tgz
 ```
 
 将包路径替换为实际生成文件的绝对路径。以上 npm 包提供 dsh 插件；Codex 版本按 [Dream Trace 安装说明](codex-plugin/README.md) 单独构建和安装。
@@ -328,11 +328,11 @@ node scripts/verify-package.mjs
 | [ui-bridge.test.ts](tests/ui-bridge.test.ts) | Client/Host 通道、权限与协议校验、共用操作、更新检查权限与缓存、客户端激活 |
 | [update-check.test.ts](tests/update-check.test.ts) | 语义化版本比较、公开清单成功与失败、多个清单源回退 |
 
-已有的 **2026-11-08 验证记录**包含当时的 55 项测试、真实 dsh Web 页面检查，以及一次合成项目指令的在线模型提取与复核；当前测试套件共 100 项。具体环境、用量和边界见[验证记录](docs/verification.md)；这些结果证明所测流程可运行，不代表长期记忆质量基准。自动化检查配置见 [GitHub Actions](.github/workflows/ci.yml)，远程运行结果以实际 CI 为准。
+已有的 **2026-11-08 验证记录**包含当时的 55 项测试、真实 dsh Web 页面检查，以及一次合成项目指令的在线模型提取与复核；当前测试套件共 110 项。具体环境、用量和边界见[验证记录](docs/verification.md)；这些结果证明所测流程可运行，不代表长期记忆质量基准。自动化检查配置见 [GitHub Actions](.github/workflows/ci.yml)，远程运行结果以实际 CI 为准。
 
 ## 当前边界
 
-兼容声明限定于 dsh `0.2.2-rc.1`，升级 Harness 后需重新验证。Wiki 由项目内有证据的经验组成，跨项目共享范围为显式设为 L1 的结论。图谱可视化、向量检索和历史版本自动裁剪尚未实现。
+兼容声明限定于 dsh `0.2.2-rc.3`，升级 Harness 后需重新验证。Wiki 由项目内有证据的经验组成，跨项目共享范围为显式设为 L1 的结论。图谱可视化、向量检索和历史版本自动裁剪尚未实现。
 
 项目隔离采用保守规则：只读取创建于允许目录的会话；回合中切换到项目外，则排除整个回合；在其他项目创建后才切入本项目的会话也不会读取。移动项目目录需要显式重新配置，旧记忆不会自动迁移。
 

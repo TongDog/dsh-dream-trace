@@ -13,7 +13,7 @@ export declare class DreamEngine {
     private readonly generate;
     constructor(store: MemoryStore, config: EngineConfig, generate: Generate);
     /** @param batches Complete immutable session prefixes selected by the host.
-     * @param signal Optional cancellation, also passed to both model calls.
+     * @param signal Optional cancellation, also passed to every model call.
      * @returns Counts and the committed revision; unchanged for already-processed inputs.
      */
     run(batches: TranscriptBatch[], signal?: AbortSignal): Promise<RunResult>;

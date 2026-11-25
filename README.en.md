@@ -4,13 +4,13 @@
 
 **Codex support:** [Dream Trace](codex-plugin/README.md) is a standalone Codex plugin using hooks for evidence capture and MCP for recall, consolidation and rollback. It shares the memory core and does not require Harness. Build its standalone archive with `npm run pack:codex`.
 
-An independent project-memory plugin for **DeepSeek Harness 0.2.2-rc.1**, requiring **Node.js >=24.9.0**. Consolidates completed conversations into evidence-linked observations, corrects outdated notes, injects a bounded index into later sessions, and supports rollback. Version **0.4.0** adds an in-app update check to the **Memory** page in the dsh Web sidebar. It is not an official DeepSeek or Anthropic product.
+An independent project-memory plugin for **DeepSeek Harness 0.2.2-rc.3**, requiring **Node.js >=24.9.0**. Consolidates completed conversations into evidence-linked observations, corrects outdated notes, injects a bounded index into later sessions, and supports rollback. Version **0.4.0** adds an in-app update check to the **Memory** page in the dsh Web sidebar. It is not an official DeepSeek or Anthropic product.
 
 [Install](#install-and-enable) · [Memory page](#memory-page) · [Operations](#operations) · [Architecture](#architecture) · [Configuration](#configuration) · [Development](#development-and-verification)
 
 ## Install and enable
 
-[`dsh-plugin-dreaming@0.4.0` is available on npm](https://www.npmjs.com/package/dsh-plugin-dreaming). With a compatible dsh installation ready, download and install the published package without cloning this repository:
+Run `dsh --version` first. For **0.2.2-rc.3**, build **0.4.1** from this checkout using the source instructions below. For **0.2.2-rc.1**, use the published **0.4.0** package:
 
 ```sh
 npm pack dsh-plugin-dreaming@0.4.0 --registry=https://registry.npmjs.org/
@@ -25,7 +25,7 @@ Alternatively, build and install a tarball from this repository:
 npm ci
 npm run check
 npm pack
-dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.0.tgz
+dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.1.tgz
 ```
 
 The bundle starts with an empty allowlist. Create a workspace overlay `dreaming.patch.yml`:

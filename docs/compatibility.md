@@ -1,6 +1,10 @@
 # DeepSeek Harness compatibility
 
-This standalone bundle, version **0.4.0**, targets **DeepSeek Harness 0.2.2-rc.1** and Node.js **24.9.0 or newer**. The exact prerelease is declared in `engines.dsh` and the DSH peer dependency versions. Compatibility with other DSH releases is not assumed: update the declarations only after running the consumer checks against that release.
+This standalone bundle, version **0.4.1**, targets **DeepSeek Harness 0.2.2-rc.3** and Node.js **24.9.0 or newer**. The exact prerelease is declared in `engines.dsh` and the DSH peer dependency versions. Compatibility with other DSH releases is not assumed: update the declarations only after running the consumer checks against that release.
+
+## Distribution by host version
+
+Publish each tested build under the matching npm dist-tag, for example `npm publish --tag dsh-0.2.2-rc.3` for 0.4.1. To enable the same lookup for the existing rc.1 release, run `npm dist-tag add dsh-plugin-dreaming@0.4.0 dsh-0.2.2-rc.1`. Once the tags exist, users can download the matching build with `npm pack "dsh-plugin-dreaming@dsh-$(dsh --version)"` and install the resulting tarball. A missing tag means no release is available through that channel.
 
 ## Package and activation
 
@@ -20,7 +24,7 @@ Every Remote operation checks that the invocation principal is the Harness owner
 
 The snapshot includes retired records for visual inspection. The default page filter, model-facing search, and injected index exclude them. Browser search filters the selected project's loaded snapshot by title, content, and evidence quotation. No client-side copy becomes authoritative memory.
 
-The Memory page also exposes an owner-only update check. It reads the installed version from the packaged manifest, tries public manifest feeds in order (GitHub Contents API, then raw.githubusercontent.com, then the npm registry once the package is published), and compares semantic versions without throwing on network failure. Results are cached for 30 minutes per Host process; a forced check bypasses the cache. Only the public manifest is fetched: no project, session, or memory data leaves the Host. The check never rewrites the installed dependency. A pinned GitHub commit install must be reinstalled from a new tarball, while a registry install can use dsh's own plugin manager update path.
+The Memory page also exposes an owner-only update check. It reads the installed version from the packaged manifest, queries the npm tag for its exact host version and checks the returned manifest’s engines.dsh, and compares semantic versions without throwing on network failure. Results are cached for 30 minutes per Host process; a forced check bypasses the cache. Only the public manifest is fetched: no project, session, or memory data leaves the Host. The check never rewrites the installed dependency. A pinned GitHub commit install must be reinstalled from a new tarball, while a registry install can use dsh's own plugin manager update path.
 
 ## Runtime obligations
 
@@ -49,7 +53,7 @@ The tarball must contain `lib/index.js`, `lib/index.d.ts`, `client.js`, `cordis.
 For a consumer smoke test, use a dedicated temporary DSH home and profile, leaving the user's existing profile unchanged. With the tested DSH CLI on `PATH`:
 
 ```sh
-DSH_HOME=/absolute/path/to/test-home dsh plugin --profile dreaming-smoke add /absolute/path/to/dsh-plugin-dreaming-0.4.0.tgz
+DSH_HOME=/absolute/path/to/test-home dsh plugin --profile dreaming-smoke add /absolute/path/to/dsh-plugin-dreaming-0.4.1.tgz
 DSH_HOME=/absolute/path/to/test-home dsh --profile dreaming-smoke --dump-config
 ```
 

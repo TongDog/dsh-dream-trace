@@ -113,6 +113,38 @@ test('missing or nonverbatim evidence cannot create a memory or advance a cursor
   } finally { await f.cleanup() }
 })
 
+test('a quote copied from another event gets one correction attempt before review', async () => {
+  const f = await fixture()
+  try {
+    const quote = 'experiment-summary.md'
+    const source = { ...batch.events[0], seq: 39, text: `Read ${quote}` }
+    const events = [{ ...source, seq: 25, text: 'first-summary.md' }, source]
+    const input = [{ ...batch, throughSeq: 39, events }]
+    const candidate = (seq: number) => ({
+      updates: [{ ...proposal.updates[0], content: 'Read the experiment summary.', evidence: [{ ...citation, seq, quote }] }],
+      retire: [],
+    })
+    await assert.rejects(new DreamEngine(f.store, config, responses(candidate(25), candidate(25))).run(input), code('UNSUPPORTED_EVIDENCE'))
+    assert.deepEqual((await f.store.read()).cursors, {})
+    assert.equal((await f.store.read()).revision, 0)
+
+    let calls = 0
+    const engine = new DreamEngine(f.store, config, async (system, payload) => {
+      calls++
+      if (calls === 1) return JSON.stringify(candidate(25))
+      if (calls === 2) {
+        assert.match(system, /#25.*39/)
+        return JSON.stringify(candidate(39))
+      }
+      assert.deepEqual(JSON.parse(payload).proposal, candidate(39))
+      return JSON.stringify({ approved: true, reason: '' })
+    })
+    await engine.run(input)
+    assert.equal(calls, 3)
+    assert.deepEqual((await f.store.read()).facts[0].sources, [{ ...citation, seq: 39, quote, kind: source.kind, observedAt: source.time }])
+  } finally { await f.cleanup() }
+})
+
 test('JSON-escaped citations are restored to verbatim evidence before review and persistence', async () => {
   for (const command of ['echo "=== 112 test ==="', 'echo "第一行"\ncd C:\\work\\project\t']) {
     const f = await fixture()

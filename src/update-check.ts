@@ -5,15 +5,13 @@ import type { UpdateStatus } from './ui-protocol.ts'
 /** The public source repository for this plugin. */
 export const PROJECT_URL = 'https://github.com/TongDog/dsh-dream-trace'
 
-/**
- * Manifest feeds, tried in order. The Contents API is first because some networks
- * block raw.githubusercontent.com; the raw CDN is cheaper for everyone else, and the
- * npm registry only answers once the package is published there.
- */
+const installedManifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+  version: string
+  engines: { dsh: string }
+}
+
 export const UPDATE_FEEDS = [
-  'https://api.github.com/repos/TongDog/dsh-dream-trace/contents/package.json?ref=main',
-  'https://raw.githubusercontent.com/TongDog/dsh-dream-trace/main/package.json',
-  'https://registry.npmjs.org/dsh-plugin-dreaming/latest',
+  `https://registry.npmjs.org/dsh-plugin-dreaming/dsh-${installedManifest.engines.dsh}`,
 ] as const
 
 const REQUEST_TIMEOUT_MS = 8000
@@ -21,9 +19,8 @@ const VERSION = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 
 /** Read the version from the package.json shipped next to lib/ (also correct under tsx from src/). */
 export function installedVersion(): string {
-  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown }
-  if (typeof manifest.version !== 'string' || !manifest.version) throw new Error('The installed package.json does not declare a version.')
-  return manifest.version
+  if (typeof installedManifest.version !== 'string' || !installedManifest.version) throw new Error('The installed package.json does not declare a version.')
+  return installedManifest.version
 }
 
 /** Compare two semantic versions: negative when left is older, positive when newer. */
@@ -98,8 +95,7 @@ export async function checkForUpdate(options: UpdateCheckOptions = {}): Promise<
     try {
       const response = await request(feed, {
         signal, redirect: 'error',
-        // The Contents API serves the raw manifest only for this media type; the other feeds ignore it.
-        headers: { accept: 'application/vnd.github.raw', 'x-github-api-version': '2022-11-28', 'user-agent': `dsh-plugin-dreaming/${version}` },
+        headers: { accept: 'application/json', 'user-agent': `dsh-plugin-dreaming/${version}` },
       })
       if (!response.ok) {
         const remaining = response.headers?.get?.('x-ratelimit-remaining')
@@ -107,9 +103,12 @@ export async function checkForUpdate(options: UpdateCheckOptions = {}): Promise<
           ? 'The GitHub API rate limit was reached; try again later.'
           : `The update feed returned HTTP ${response.status}.`)
       }
-      const payload = await response.json() as { version?: unknown }
+      const payload = await response.json() as { version?: unknown; engines?: { dsh?: string } }
       if (typeof payload.version !== 'string' || payload.version.length > 64 || !VERSION.test(payload.version)) {
         throw new Error('The update feed did not contain a valid version.')
+      }
+      if (payload.engines?.dsh !== installedManifest.engines.dsh) {
+        throw new Error('The update targets a different DSH version.')
       }
       latestVersion = payload.version
       error = null

@@ -34,7 +34,7 @@ test('a strictly newer published version is reported as an update', async () => 
   let requested: string | undefined
   const stubFetch = (async (url: string) => {
     requested = url
-    return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ name: 'dsh-plugin-dreaming', version: '9.9.9' }) }
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ engines: { dsh: '0.2.2-rc.3' }, name: 'dsh-plugin-dreaming', version: '9.9.9' }) }
   }) as unknown as typeof fetch
   const result = await checkForUpdate({ version: '0.3.1', feeds: ['https://example.test/package.json'], fetch: stubFetch })
   assert.equal(requested, 'https://example.test/package.json')
@@ -48,7 +48,7 @@ test('a strictly newer published version is reported as an update', async () => 
 
 test('equal or older published versions are not an update', async () => {
   for (const version of ['0.3.1', '0.3.0']) {
-    const result = await checkForUpdate({ version: '0.3.1', feeds: ['https://example.test/package.json'], fetch: response({ version }) })
+    const result = await checkForUpdate({ version: '0.3.1', feeds: ['https://example.test/package.json'], fetch: response({ version, engines: { dsh: '0.2.2-rc.3' } }) })
     assert.equal(result.updateAvailable, false)
     assert.equal(result.latestVersion, version)
     assert.equal(result.error, null)
@@ -60,7 +60,7 @@ test('feed fallbacks are tried in order and a later success clears earlier failu
   const stubFetch = (async (url: string) => {
     seen.push(url)
     if (url.endsWith('/first')) throw new Error('offline')
-    return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ version: '1.0.0' }) }
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ engines: { dsh: '0.2.2-rc.3' }, version: '1.0.0' }) }
   }) as unknown as typeof fetch
   const result = await checkForUpdate({ version: '0.9.0', feeds: ['https://example.test/first', 'https://example.test/second'], fetch: stubFetch })
   assert.deepEqual(seen, ['https://example.test/first', 'https://example.test/second'])
@@ -97,4 +97,13 @@ test('every failing feed is reported when no source answers', async () => {
   assert.equal(result.latestVersion, null)
   assert.match(result.error ?? '', /example\.test\/one/)
   assert.match(result.error ?? '', /example\.test\/two/)
+})
+
+test('a newer build targeting another DSH host is never offered', async () => {
+  const result = await checkForUpdate({
+    fetch: response({ version: '9.9.9', engines: { dsh: '0.2.2-rc.1' } }),
+  })
+  assert.equal(result.latestVersion, null)
+  assert.equal(result.updateAvailable, false)
+  assert.match(result.error ?? '', /different DSH version/)
 })

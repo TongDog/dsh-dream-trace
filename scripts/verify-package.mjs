@@ -37,7 +37,7 @@ try {
     assert.ok(entries.includes('package/' + path), 'Missing pi extension file: ' + path)
   }
   assert.equal(manifest.type, 'module')
-  assert.equal(manifest.engines.dsh, '0.2.2-rc.1')
+  assert.equal(manifest.engines.dsh, '0.2.2-rc.3')
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(manifest.exports['.'].default, './lib/index.js')
   assert.equal(manifest.exports['.'].types, './lib/index.d.ts')

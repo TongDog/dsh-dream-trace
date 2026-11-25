@@ -132,7 +132,7 @@ test('the update check is owner-only, owner-cached, and decodes its strict resul
   try {
     globalThis.fetch = (async () => {
       calls += 1
-      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ version: calls === 1 ? '9.9.9' : '9.9.10' }) }
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ engines: { dsh: '0.2.2-rc.3' }, version: calls === 1 ? '9.9.9' : '9.9.10' }) }
     }) as unknown as typeof fetch
     const ui = f.client.remote.dreamingUi
     const first = value(await ui.checkUpdate({ force: true }))

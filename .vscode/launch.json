@@ -1,0 +1,59 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Dreaming: 调试工具到记忆写入",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "runtimeArgs": [
+        "--import", "tsx",
+        "--test", "--test-isolation=none",
+        "--test-name-pattern=registered DSH tools"
+      ],
+      "args": ["${workspaceFolder}/tests/runtime.test.ts"],
+      "console": "integratedTerminal",
+      "skipFiles": ["<node_internals>/**"]
+    },
+    {
+      "name": "Dreaming: 调试模拟会话 + 真实 API",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "runtimeArgs": ["--env-file-if-exists=.env", "--import", "tsx"],
+      "program": "${workspaceFolder}/scripts/simulate-sessions.ts",
+      "args": ["--input", "examples/sessions.json", "--timeout", "600"],
+      "console": "integratedTerminal",
+      "skipFiles": ["<node_internals>/**"]
+    },
+    {
+      "name": "Dreaming: 预览真实 DSH 会话",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "runtimeArgs": ["--import", "tsx"],
+      "program": "${workspaceFolder}/scripts/simulate-sessions.ts",
+      "args": ["--session-log", "${input:dshSessionLog}", "--dry-run"],
+      "console": "integratedTerminal",
+      "skipFiles": ["<node_internals>/**"]
+    },
+    {
+      "name": "Dreaming: 调试真实 DSH 会话 + API",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "runtimeArgs": ["--env-file-if-exists=.env", "--import", "tsx"],
+      "program": "${workspaceFolder}/scripts/simulate-sessions.ts",
+      "args": ["--session-log", "${input:dshSessionLog}", "--timeout", "600"],
+      "console": "integratedTerminal",
+      "skipFiles": ["<node_internals>/**"]
+    }
+  ],
+  "inputs": [
+    {
+      "id": "dshSessionLog",
+      "type": "promptString",
+      "description": "输入原始 DSH session.v4.jsonl 或 session.v4.jsonl.zstd 的绝对路径"
+    }
+  ]
+}

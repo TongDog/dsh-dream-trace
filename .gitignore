@@ -2,6 +2,10 @@ node_modules/
 coverage/
 *.tgz
 .env
+.dreaming-lab/
 .DS_Store
 codex-plugin/dist/
 codex-plugin/LICENSE
+
+# Local tutorials, scratch files and one-off scripts
+/tmp/
