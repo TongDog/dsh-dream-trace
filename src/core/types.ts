@@ -87,4 +87,8 @@ export interface TranscriptBatch { sessionId: string; throughSeq: number; events
 export interface EngineConfig { maxInputChars: number; maxProposalChars: number; maxFacts: number; maxFactChars: number; maxFactsPerRun: number; verify: boolean }
 /** The host owns route selection, usage accounting, cancellation and request logging. */
 export type Generate = (system: string, payload: string, signal?: AbortSignal) => Promise<string>
-export interface RunResult { revision: number; processedSessions: number; created: number; updated: number; retired: number; unchanged: boolean }
+export const reviewDecisionSchema = z.object({
+  item: z.string().regex(/^(updates|retire)\[(0|[1-9]\d*)\]$/), approved: z.boolean(), reason: z.string().trim().min(1).max(2000),
+}).strict()
+export const reviewedItemSchema = reviewDecisionSchema.extend({ title: z.string() })
+export interface RunResult { reviewDecisions?: z.infer<typeof reviewedItemSchema>[]; revision: number; processedSessions: number; created: number; updated: number; retired: number; unchanged: boolean }

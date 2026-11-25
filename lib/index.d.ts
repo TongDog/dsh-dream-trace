@@ -81,6 +81,7 @@ export declare class DreamingService extends Service {
         sessionsRead: number;
         eventsSelected: number;
         deferred: boolean;
+        reviewDecisions?: import("zod").infer<typeof import("./core/types.ts").reviewedItemSchema>[];
         revision: number;
         processedSessions: number;
         created: number;

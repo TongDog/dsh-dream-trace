@@ -37,7 +37,7 @@ else if (mode === 'failed') { emit({ type: 'turn.failed', error: { message: 'PRI
 else {
   const data = JSON.parse(input)
   const event = data.events?.find(event => event.kind === 'user')
-  const answer = instructions.startsWith('Review') ? { approved: mode !== 'reject', reason: 'Observed user evidence' } : {
+  const answer = instructions.startsWith('Review') ? { decisions: [{ item: 'updates[0]', approved: mode !== 'reject', reason: 'Observed user evidence' }] } : {
     updates: event ? [{ title: '发布前验证', content: event.text, category: 'procedure', status: 'supported',
       evidence: [{ sessionId: event.sessionId, seq: event.seq, quote: event.text }] }] : [], retire: [] }
   if (mode !== 'missing') writeFileSync(argument('--output-last-message'), mode === 'malformed' ? '{' : mode === 'large-file' ? 'x'.repeat(3 * 1024 * 1024) : JSON.stringify({ result: JSON.stringify(answer) }))
@@ -100,16 +100,17 @@ test('Codex proposal and independent review preserve evidence, recall, idempoten
   assert.equal((await service.read(f.project, fact.id)).content, '发布前运行 npm test。')
 })
 
-test('Codex review rejection leaves memory and cursors unchanged', async t => {
+test('Codex reports a rejected change and consumes its reviewed prefix', async t => {
   const f = await fixture(t, 'reject')
   const service = new CodexDreamService(f.config)
   t.after(() => service.close())
   for (const input of [{ hook_event_name: 'UserPromptSubmit', prompt: 'Run tests.' }, { hook_event_name: 'Stop' }]) {
     await service.traces.capture({ cwd: f.project, session_id: 'observed', turn_id: '1', ...input })
   }
-  await assert.rejects(service.run(), /review rejected/)
-  assert.equal((await service.status()).revision, 0)
-  assert.deepEqual((await service.status()).cursors, {})
+  const result = await service.run()
+  assert.equal(result.created, 0)
+  assert.equal(result.reviewDecisions?.[0].approved, false)
+  assert.equal((await service.run()).unchanged, true)
 })
 
 test('Codex rejects tools, incomplete or invalid results, oversized output and nonzero exits without echoing private text', async t => {

@@ -272,7 +272,19 @@ export interface EngineConfig {
 }
 /** The host owns route selection, usage accounting, cancellation and request logging. */
 export type Generate = (system: string, payload: string, signal?: AbortSignal) => Promise<string>;
+export declare const reviewDecisionSchema: z.ZodObject<{
+    item: z.ZodString;
+    approved: z.ZodBoolean;
+    reason: z.ZodString;
+}, z.core.$strict>;
+export declare const reviewedItemSchema: z.ZodObject<{
+    item: z.ZodString;
+    approved: z.ZodBoolean;
+    reason: z.ZodString;
+    title: z.ZodString;
+}, z.core.$strict>;
 export interface RunResult {
+    reviewDecisions?: z.infer<typeof reviewedItemSchema>[];
     revision: number;
     processedSessions: number;
     created: number;

@@ -1,7 +1,7 @@
 /** Shared, browser-safe contracts for the existing Harness Remote carrier. */
 import { z } from 'zod'
 import type { RemoteResult, TypertCodec, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
-import { levelSchema, visibleFactSchema, wikiPageSchema } from './core/types.ts'
+import { reviewedItemSchema, levelSchema, visibleFactSchema, wikiPageSchema } from './core/types.ts'
 
 const count = z.number().int().nonnegative().safe()
 const root = z.string().min(1).max(4096)
@@ -44,6 +44,7 @@ const statusResult = z.object({
 }).strict()
 const snapshotResult = statusResult.extend({ runLog: z.array(runLogEntry).optional(), wiki: z.array(wikiPageSchema).default([]), memories: z.array(visibleFactSchema), hiddenMemoryIds: z.array(id).default([]) }).strict()
 const runResult = z.object({
+  reviewDecisions: z.array(reviewedItemSchema).optional(),
   revision: count, processedSessions: count, created: count, updated: count, retired: count,
   unchanged: z.boolean(), sessionsRead: count, eventsSelected: count, deferred: z.boolean(),
 }).strict()

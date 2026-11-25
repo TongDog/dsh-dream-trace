@@ -37,7 +37,7 @@ async function scripted(_system, payload) {
     assert.ok(rule, 'Requested Markdown rule was unavailable')
     return JSON.stringify({ candidates: [{ category: 'procedure', content: rule, evidence: [{ ref: read.ref, quote: rule }] }], readRequests: [] })
   }
-  if (input.proposal) return JSON.stringify({ approved: true, reason: 'Fixture review.' })
+  if (input.proposal) return JSON.stringify({ decisions: [{ item: 'updates[0]', approved: true, reason: 'Fixture review.' }] })
   assert.equal(input.candidates.length, 1)
   return JSON.stringify({ updates: [{ ...input.candidates[0], title: '执行约定', status: 'supported' }], retire: [] })
 }

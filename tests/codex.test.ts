@@ -33,7 +33,7 @@ async function completed(f: Awaited<ReturnType<typeof fixture>>, extra: object =
 function scriptedModel(calls: string[] = []): Generate {
   return async (system, payload) => {
     calls.push(payload)
-    if (system.startsWith('Review')) return JSON.stringify({ approved: true, reason: 'The user explicitly stated this preference.' })
+    if (system.startsWith('Review')) return JSON.stringify({ decisions: [{ item: 'updates[0]', approved: true, reason: 'The user explicitly stated this preference.' }] })
     const { events } = JSON.parse(payload)
     const event = events.find((e: { kind: string }) => e.kind === 'user')
     return JSON.stringify({ updates: event ? [{ title: 'Test before publishing', content: event.text, category: 'procedure', status: 'supported',
@@ -210,15 +210,18 @@ test('service consolidates with review, recalls evidence, loads later hook conte
   await assert.rejects(service.status(f.other), /allowlist/)
 })
 
-test('review rejection and cancellation preserve memory and processing cursors', async t => {
+test('all rejected changes advance the cursor and a cancelled next run preserves that revision', async t => {
   const f = await fixture(t)
   await completed(f)
   const model = scriptedModel()
-  const rejected = new CodexDreamService(f.config, (system, payload, signal) => system.startsWith('Review') ? Promise.resolve('{"approved":false,"reason":"unsupported"}') : model(system, payload, signal))
+  const rejected = new CodexDreamService(f.config, (system, payload, signal) => system.startsWith('Review') ? Promise.resolve('{"decisions":[{"item":"updates[0]","approved":false,"reason":"unsupported"}]}') : model(system, payload, signal))
   t.after(() => rejected.close())
-  await assert.rejects(rejected.run(), /rejected/)
-  assert.equal((await rejected.status()).revision, 0)
-  assert.deepEqual((await rejected.status()).cursors, {})
+  const result = await rejected.run()
+  assert.equal(result.created, 0)
+  assert.equal(result.reviewDecisions?.[0].approved, false)
+  const previous = await rejected.status()
+  assert.equal(previous.revision, 1)
+  await completed(f, { session_id: 'session-2' })
   const cancellation = new AbortController()
   const cancelled = new CodexDreamService(f.config, async (_system, _payload, signal) => {
     cancellation.abort()
@@ -227,7 +230,8 @@ test('review rejection and cancellation preserve memory and processing cursors',
   })
   t.after(() => cancelled.close())
   await assert.rejects(cancelled.run(f.root, cancellation.signal), /abort/i)
-  assert.equal((await cancelled.status()).revision, 0)
+  assert.equal((await cancelled.status()).revision, previous.revision)
+  assert.deepEqual((await cancelled.status()).cursors, previous.cursors)
 })
 
 test('automatic consolidation processes the durable backlog when the server starts', async t => {

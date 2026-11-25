@@ -199,6 +199,12 @@ declare const snapshotResult: z.ZodObject<{
     hiddenMemoryIds: z.ZodDefault<z.ZodArray<z.ZodString>>;
 }, z.core.$strict>;
 declare const runResult: z.ZodObject<{
+    reviewDecisions: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        item: z.ZodString;
+        approved: z.ZodBoolean;
+        reason: z.ZodString;
+        title: z.ZodString;
+    }, z.core.$strict>>>;
     revision: z.ZodNumber;
     processedSessions: z.ZodNumber;
     created: z.ZodNumber;

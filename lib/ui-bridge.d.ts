@@ -1,6 +1,7 @@
 /** Owner-only visual memory operations over Harness's existing typed Remote API. */
 import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
+import { z } from 'zod';
 import type { DreamingService } from './index.ts';
 import { type FactRequest, type LevelRequest, type ProjectRequest, type RollbackRequest, type SearchRequest, type UpdateCheckRequest, type VisibilityRequest } from './ui-protocol.ts';
 export type DreamingUiOperations = Pick<DreamingService, 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>;
@@ -94,6 +95,7 @@ export declare class DreamingUiBridge extends TypertRemoteService {
         sessionsRead: number;
         eventsSelected: number;
         deferred: boolean;
+        reviewDecisions?: z.infer<typeof import("./core/types.ts").reviewedItemSchema>[];
         revision: number;
         processedSessions: number;
         created: number;

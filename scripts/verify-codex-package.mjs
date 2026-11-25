@@ -44,7 +44,7 @@ try {
       calls.push(request)
       const payload = JSON.parse(request.messages[1].content)
       const event = payload.events.find(event => event.kind === 'user')
-      const content = request.messages[0].content.startsWith('Review') ? { approved: true, reason: 'Explicit observed user instruction' } : {
+      const content = request.messages[0].content.startsWith('Review') ? { decisions: [{ item: 'updates[0]', approved: true, reason: 'Explicit observed user instruction' }] } : {
         updates: [{ title: '发布前运行测试', content: event.text, category: 'procedure', status: 'supported',
           evidence: [{ sessionId: event.sessionId, seq: event.seq, quote: event.text }] }], retire: [],
       }

@@ -70,7 +70,7 @@ class ScriptedAdapter extends LlmAdapter {
     }
     const payload = payloadSchema.parse(parsed)
     if (payload.proposal !== undefined) {
-      yield* textResponse(JSON.stringify({ approved: true, reason: 'The project user supplied the scoped command.' }))
+      yield* textResponse(JSON.stringify({ decisions: [{ item: 'updates[0]', approved: true, reason: 'The project user supplied the scoped command.' }] }))
       return
     }
     const event = payload.events.find(event => event.kind === 'user' && event.text.includes(instruction))
