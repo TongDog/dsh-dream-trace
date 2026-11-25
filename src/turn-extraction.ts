@@ -74,7 +74,6 @@ export async function extractTurns(batches: TurnBatch[], fresh: EvidenceEvent[],
         progress?.({ stage: 'extract', target }, index === 0 ? labels : undefined)
         results[index] = await extractTurn(jobs[index], config, generate, read, control,
           step => progress?.({ ...step, target }))
-        progress?.({ stage: 'extracted', target })
       } catch (error) {
         progress?.({ stage: control.aborted ? 'cancelled' : 'failed', target })
         stopped.abort(error)
@@ -163,20 +162,25 @@ async function extractTurn(job: TurnJob, config: EngineConfig, generate: Generat
     if (response.readRequests.length) throw new CoreError('INVALID_PROPOSAL', 'Repeated read requests on the final pass')
   }
   const cited = new Map<string, EvidenceEvent>()
-  const candidates = response.candidates.map(candidate => {
+  const candidates: PreparedEvidence['candidates'] = []
+  for (const candidate of response.candidates) {
     if (containsSecret(candidate.content)) throw new CoreError('SECRET_DETECTED', 'Candidate contains a credential')
-    let freshCitation = false
-    const evidence = candidate.evidence.map(({ ref, quote }) => {
+    const resolved = candidate.evidence.map(({ ref, quote }) => {
       const passage = passages.get(ref)?.find(p => p.evidence.text.includes(quote))
       if (!passage || quote.includes('[REDACTED]')) throw new CoreError('UNSUPPORTED_EVIDENCE', 'Candidate must cite visible verbatim evidence')
+      return { passage, quote }
+    })
+    // An adjacent turn owns claims supported entirely by its own evidence.
+    if (!resolved.some(({ passage }) => passage.fresh)) continue
+    const evidence = resolved.map(({ passage, quote }) => {
       const event = passage.evidence
-      freshCitation ||= passage.fresh
       const key = JSON.stringify([event.sessionId, event.seq, event.part])
       if ((cited.get(key)?.text.length ?? -1) < event.text.length) cited.set(key, event)
       return { sessionId: event.sessionId, seq: event.seq, ...(event.part && { part: event.part }), quote }
     })
-    if (!freshCitation) throw new CoreError('UNSUPPORTED_EVIDENCE', 'Candidate cites only previously processed background')
-    return { ...candidate, evidence }
-  })
+    candidates.push({ ...candidate, evidence })
+  }
+  const skippedBackgroundCandidates = response.candidates.length - candidates.length
+  progress({ stage: 'extracted', ...(skippedBackgroundCandidates && { skippedBackgroundCandidates }) })
   return { candidates, events: [...cited.values()] }
 }

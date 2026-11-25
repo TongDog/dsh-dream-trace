@@ -67,12 +67,35 @@ test('missing attachments are explicit and cannot supply evidence', async () => 
   assert.deepEqual(result, { candidates: [], events: [] })
 })
 
-test('rejects unknown reads, unseen quotes, repeated requests and background-only candidates', async () => {
+test('rejects unknown reads, unseen quotes and repeated requests', async () => {
   await assert.rejects(run([first], async () => JSON.stringify({ ...empty, readRequests: [{ ref: '/etc/passwd', reason: 'verify' }] })), /unknown evidence/)
   const cite = (ref: string, quote: string) => JSON.stringify({ ...empty, candidates: [{ category: 'fact', content: 'test', evidence: [{ ref, quote }] }] })
   await assert.rejects(run([answer], async () => cite('e1', 'missing text')), /verbatim/)
   await assert.rejects(run([first], async () => JSON.stringify({ ...empty, readRequests: [{ ref: 'e1', reason: 'verify' }] })), /Repeated read/)
-  await assert.rejects(run([feedback], async () => cite('e1', first.text), undefined, [first]), /only previously/)
+  await assert.rejects(run([feedback], async () => cite('e1', 'invented background quote'), undefined, [first]), /verbatim/)
+})
+
+test('filters background-only candidates per turn while keeping mixed citations and feedback in its own turn', async () => {
+  const steps: LogStep[] = []
+  const rule = { category: 'preference', content: feedback.text }
+  const result = await run([first, feedback], async (_, input) => {
+    const { turns } = JSON.parse(input)
+    const source = turns[0].events[0]
+    const correction = turns[1].events[0]
+    const fromSource = { ref: source.ref, quote: source.text }
+    const fromCorrection = { ref: correction.ref, quote: correction.text }
+    const candidates = turns[0].background
+      ? [{ ...rule, evidence: [fromCorrection] }]
+      : [{ ...rule, evidence: [fromCorrection] }, { ...rule, evidence: [fromSource, fromCorrection] }]
+    return JSON.stringify({ ...empty, candidates })
+  }, undefined, undefined, step => steps.push(step))
+  assert.deepEqual(result.candidates.map(c => c.evidence.map(e => e.seq)), [[first.seq, feedback.seq], [feedback.seq]])
+  assert.equal(steps.find(s => s.stage === 'extracted' && s.target?.turn === first.turn)?.skippedBackgroundCandidates, 1)
+
+  const onlyBackground = await run([feedback], async () => JSON.stringify({
+    ...empty, candidates: [{ ...rule, evidence: [{ ref: 'e1', quote: first.text }] }],
+  }), undefined, [first])
+  assert.deepEqual(onlyBackground, { candidates: [], events: [] })
 })
 
 test('long text can be searched past the preview while unrelated raw text stays out of model calls', async () => {

@@ -83,6 +83,7 @@ declare const runLogResult: z.ZodNullable<z.ZodObject<{
         }, z.core.$strict>>;
         index: z.ZodOptional<z.ZodNumber>;
         total: z.ZodOptional<z.ZodNumber>;
+        skippedBackgroundCandidates: z.ZodOptional<z.ZodNumber>;
     }, z.core.$strict>>;
 }, z.core.$strict>>;
 export type RunLog = NonNullable<z.infer<typeof runLogResult>>;
