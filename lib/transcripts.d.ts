@@ -5,6 +5,7 @@ export type TranscriptQuery = Pick<SessionQueryEngine, 'listSessions' | 'readSes
 /** Limits apply to complete selected turns, never to silently truncated text. */
 export interface TranscriptOptions {
     projectRoot: string;
+    sessionIds?: readonly string[];
     cursors: Readonly<Record<string, number>>;
     maxSessions: number;
     maxChars: number;
@@ -36,3 +37,8 @@ export declare class TranscriptError extends Error {
  * @throws TranscriptError when a single pending turn cannot fit or a cursor splits a turn.
  */
 export declare function collectTranscripts(query: TranscriptQuery, options: TranscriptOptions, signal?: AbortSignal): Promise<TranscriptCollection>;
+/** Metadata only: never read foreign or worker conversation bodies for the picker. */
+export declare function listProjectSessions(query: TranscriptQuery, projectRoot: string, signal?: AbortSignal): Promise<{
+    id: string;
+    createdAt: string;
+}[]>;

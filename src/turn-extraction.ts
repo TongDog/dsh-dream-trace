@@ -1,3 +1,4 @@
+import { withUsageSessions } from './core/usage.ts'
 import type { RunLog, LogStep } from './ui-protocol.ts'
 import { z } from 'zod'
 import { CoreError, updateSchema, type EngineConfig, type EvidenceEvent, type Generate } from './core/types.ts'
@@ -73,8 +74,8 @@ export async function extractTurns(batches: TurnBatch[], fresh: EvidenceEvent[],
       const target = { session, turn }
       try {
         progress?.({ stage: 'extract', target }, index === 0 ? labels : undefined)
-        results[index] = await extractTurn(jobs[index], config, generate, read, control,
-          step => progress?.({ ...step, target }))
+        results[index] = await withUsageSessions([session], () => extractTurn(jobs[index], config, generate, read, control,
+          step => progress?.({ ...step, target })))
       } catch (error) {
         progress?.({ stage: control.aborted ? 'cancelled' : 'failed', target })
         stopped.abort(error)

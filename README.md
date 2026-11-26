@@ -14,7 +14,7 @@ Dreaming 是一个面向 **DeepSeek Harness（dsh）** 的社区插件。它回�
 |---|---|
 | 插件版本 | `0.4.2` |
 | npm 包 | [dsh-plugin-dreaming](https://www.npmjs.com/package/dsh-plugin-dreaming) |
-| 兼容基线 | **DeepSeek Harness `0.2.2-rc.1`** |
+| 兼容基线 | **DeepSeek Harness `0.2.2-rc.1 – 0.2.2-rc.5`** |
 | 运行环境 | Node.js `>=24.9.0` |
 | 使用入口 | Web 侧栏「记忆」、七个智能体工具、可选后台任务 |
 | 存储与检索 | 项目隔离的本地 JSON 版本文件；关键词与中文子串检索 |
@@ -319,7 +319,7 @@ node scripts/verify-package.mjs
 
 ## 当前边界
 
-兼容声明限定于 dsh `0.2.2-rc.1`，升级 Harness 后需重新验证。当前没有知识 Wiki、图谱可视化、向量检索、跨项目共享或历史版本自动裁剪。
+当前开发版兼容声明限定于 dsh `0.2.2-rc.1 – 0.2.2-rc.5`，升级 Harness 后需重新验证。当前没有知识 Wiki、图谱可视化、向量检索、跨项目共享或历史版本自动裁剪。
 
 项目隔离采用保守规则：只读取创建于允许目录的会话；回合中切换到项目外，则排除整个回合；在其他项目创建后才切入本项目的会话也不会读取。移动项目目录需要显式重新配置，旧记忆不会自动迁移。
 
@@ -330,3 +330,7 @@ node scripts/verify-package.mjs
 - [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)：插件依赖的运行环境。
 - [Anthropic — Components of agent memory](https://www.anthropic.com/research/components-of-agent-memory)：dreaming 与分层记忆的设计参考。
 - [MIT License](LICENSE)：本项目许可证。
+
+Token 统计：在「Token 统计」页签查看当前项目或单个对话的累计用量及占比饼图。仅累计启用该功能后的复盘，不回填历史请求；跨对话合并与审查作为共享消耗在项目中统计一次。失败请求保留已返回的用量，未返回用量的请求标记为未知，记忆回滚不会清除统计。Codex 可通过 `dream_status` 查看相同口径的数据。
+
+手动复盘：点击「开始复盘」后勾选对话，可用「全选」或「清空选择」，确认后仅处理所选对话。已处理内容按游标跳过，达到本次预算的剩余内容可再次选择继续复盘。「复盘设置」可按项目保存最大输出 token、Turn 并行数、输入/提案字符上限、会话/事件数量、超时、审查及图片审查设置，后续手动和自动复盘使用该设置，重启后仍保留。执行进度在「复盘日志」查看。

@@ -3,8 +3,8 @@ import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { z } from 'zod';
 import type { DreamingService } from './index.ts';
-import { type FactRequest, type LevelRequest, type ProjectRequest, type RollbackRequest, type SearchRequest, type UpdateCheckRequest, type VisibilityRequest } from './ui-protocol.ts';
-export type DreamingUiOperations = Pick<DreamingService, 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>;
+import { type RunRequest, type SettingsRequest, type FactRequest, type LevelRequest, type ProjectRequest, type RollbackRequest, type SearchRequest, type UpdateCheckRequest, type VisibilityRequest } from './ui-protocol.ts';
+export type DreamingUiOperations = Pick<DreamingService, 'conversations' | 'saveSettings' | 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>;
 declare module '@deepseek-ai/cordis' {
     interface Context {
         dreamingUi: DreamingUiBridge;
@@ -26,9 +26,42 @@ export declare class DreamingUiBridge extends TypertRemoteService {
         error: string | null;
     }>;
     snapshot(request: ProjectRequest, signal: AbortSignal): Promise<{
+        settings: {
+            maxOutputTokens: number;
+            turnConcurrency: number;
+            maxInputChars: number;
+            maxProposalChars: number;
+            maxSessionsPerRun: number;
+            maxEventsPerRun: number;
+            runTimeoutSeconds: number;
+            allowImageReview: boolean;
+            verify: boolean;
+        };
+        usage: {
+            totals: {
+                calls: number;
+                unknownCalls: number;
+                promptTokens: number;
+                completionTokens: number;
+                totalTokens: number;
+                cachedTokens: number;
+                reasoningTokens: number;
+            };
+            groups: ({
+                calls: number;
+                unknownCalls: number;
+                promptTokens: number;
+                completionTokens: number;
+                totalTokens: number;
+                cachedTokens: number;
+                reasoningTokens: number;
+            } & {
+                sessionIds: string[];
+            })[];
+        };
         runLog: {
             at: string;
-            stage: "collect" | "extract" | "validate" | "review" | "save" | "done" | "unchanged" | "failed";
+            stage: "failed" | "collect" | "extract" | "validate" | "review" | "save" | "done" | "unchanged";
             detail?: string | undefined;
         }[] | undefined;
         wiki: {
@@ -61,7 +94,7 @@ export declare class DreamingUiBridge extends TypertRemoteService {
         }[];
         entries: {
             at: string;
-            stage: "collect" | "extract" | "review" | "done" | "failed" | "read" | "reextract" | "extracted" | "merge" | "publish" | "cancelled";
+            stage: "failed" | "collect" | "extract" | "review" | "done" | "read" | "reextract" | "extracted" | "merge" | "publish" | "cancelled";
             target?: {
                 session: string;
                 turn: number;
@@ -92,7 +125,22 @@ export declare class DreamingUiBridge extends TypertRemoteService {
     organizeWiki(request: ProjectRequest, signal: AbortSignal): Promise<{
         revision: number;
     }>;
-    run(request: ProjectRequest, signal: AbortSignal): Promise<{
+    conversations(request: ProjectRequest, signal: AbortSignal): Promise<{
+        id: string;
+        createdAt: string;
+    }[]>;
+    saveSettings(request: SettingsRequest, signal: AbortSignal): Promise<{
+        maxOutputTokens: number;
+        turnConcurrency: number;
+        maxInputChars: number;
+        maxProposalChars: number;
+        maxSessionsPerRun: number;
+        maxEventsPerRun: number;
+        runTimeoutSeconds: number;
+        allowImageReview: boolean;
+        verify: boolean;
+    }>;
+    run(request: RunRequest, signal: AbortSignal): Promise<{
         sessionsRead: number;
         eventsSelected: number;
         deferred: boolean;

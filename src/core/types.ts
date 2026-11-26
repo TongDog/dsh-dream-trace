@@ -86,9 +86,16 @@ export interface TranscriptBatch { sessionId: string; throughSeq: number; events
 /** Every deployment-varying limit is supplied by the plugin configuration. */
 export interface EngineConfig { maxInputChars: number; maxProposalChars: number; maxFacts: number; maxFactChars: number; maxFactsPerRun: number; verify: boolean }
 /** The host owns route selection, usage accounting, cancellation and request logging. */
-export type Generate = (system: string, payload: string, signal?: AbortSignal) => Promise<string>
+export type Generate = (system: string, payload: string, signal?: AbortSignal, options?: GenerateOptions) => Promise<string>
 export const reviewDecisionSchema = z.object({
   item: z.string().regex(/^(updates|retire)\[(0|[1-9]\d*)\]$/), approved: z.boolean(), reason: z.string().trim().min(1).max(2000),
 }).strict()
 export const reviewedItemSchema = reviewDecisionSchema.extend({ title: z.string() })
 export interface RunResult { reviewDecisions?: z.infer<typeof reviewedItemSchema>[]; revision: number; processedSessions: number; created: number; updated: number; retired: number; unchanged: boolean }
+
+/** Prompt includes cached input; reasoning is a subset of completion, never added twice. */
+export interface ResponseUsage {
+  promptTokens?: number; completionTokens?: number; totalTokens?: number
+  reasoningTokens?: number; cachedTokens?: number; finishReason?: string
+}
+export interface GenerateOptions { disableThinking?: boolean; onResponse?: (usage: ResponseUsage) => void }

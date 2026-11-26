@@ -251,3 +251,24 @@ test('valid session ids that match prototype names retain their evidence and cur
     assert.deepEqual(repeated.batches, [])
   }
 })
+
+test('explicit selection never reads other sessions and still enforces project boundaries', async t => {
+  const { root, other } = await workspace(t)
+  const a = new Fixture(root, 'a'), b = new Fixture(root, 'b'), foreign = new Fixture(other, 'foreign')
+  for (const item of [a, b, foreign]) { item.start(); item.user('Remember the project command'); item.end() }
+  const query = queryOf([a, b, foreign])
+  const result = await collectTranscripts(query, options(root, { sessionIds: ['b', 'foreign'] }))
+  assert.deepEqual(query.reads, ['b'])
+  assert.deepEqual(result.batches.map(batch => batch.sessionId), ['b'])
+  const empty = queryOf([a, b])
+  assert.equal((await collectTranscripts(empty, options(root, { sessionIds: [] }))).batches.length, 0)
+  assert.deepEqual(empty.reads, [])
+})
+
+test('conversation picker excludes workers and foreign projects without reading bodies', async t => {
+  const { listProjectSessions } = await import('../src/transcripts.ts')
+  const { root, other } = await workspace(t)
+  const query = queryOf([new Fixture(root, 'local'), new Fixture(other, 'foreign'), new Fixture(root, 'worker', { origin: 'subagent' })])
+  assert.deepEqual((await listProjectSessions(query, root)).map(item => item.id), ['local'])
+  assert.deepEqual(query.reads, [])
+})

@@ -414,3 +414,27 @@ test('wiki pages use live sources, repair pending links without transcripts, and
     failure(await f.client.remote.dreamingUi.organizeWiki(root), 'dreaming/forbidden')
   } finally { await f.close() }
 })
+
+test('project settings and selection use validated owner-only remote contracts', async () => {
+  const f = await fixture()
+  try {
+    const ui = f.client.remote.dreamingUi
+    const request = { projectRoot: f.projectRoot }
+    const settings = value(await ui.snapshot(request)).settings!
+    const changed = { ...settings, turnConcurrency: 5, maxOutputTokens: 8192 }
+    assert.deepEqual(value(await ui.saveSettings({ ...request, settings: changed })), changed)
+    assert.deepEqual(value(await ui.snapshot(request)).settings, changed)
+    assert.equal(value(await ui.snapshot({ projectRoot: f.secondRoot })).settings?.turnConcurrency, settings.turnConcurrency)
+    assert.ok(value(await ui.conversations(request)).some(item => item.id === 'memory-ui-tool-consumer'))
+    failure(await ui.run({ ...request, sessionIds: [] }), 'gateway/input-invalid')
+    failure(await ui.run({ ...request, sessionIds: ['missing'] }), 'dreaming/operation-failed')
+    failure(await ui.saveSettings({ ...request, settings: { ...changed, turnConcurrency: 0 } }), 'gateway/input-invalid')
+    failure(await ui.saveSettings({ ...request, settings: { ...changed, maxInputChars: 4000, maxProposalChars: 5000 } }), 'gateway/input-invalid')
+    f.host.remoteAccess.registerPolicy('dreaming-test-guest', { bindings: () => [{
+      resource: { kind: 'global' }, role: { name: 'test-settings-grant', resource: 'global', actions: ['dreamingUi/conversations', 'dreamingUi/saveSettings'] },
+    }] })
+    f.setPeer({ kind: 'dreaming-test-guest' })
+    failure(await ui.conversations(request), 'dreaming/forbidden')
+    failure(await ui.saveSettings({ ...request, settings }), 'dreaming/forbidden')
+  } finally { await f.close() }
+})

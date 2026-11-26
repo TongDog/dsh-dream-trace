@@ -291,14 +291,14 @@ test('model adapter sends bounded tool-free requests and rejects truncation, too
     assert.equal(body.max_completion_tokens, 6000)
     return Response.json({
       choices: [{ finish_reason: 'length', message: { content: '' } }],
-      usage: { prompt_tokens: 912, completion_tokens: 6000, total_tokens: 6912, completion_tokens_details: { reasoning_tokens: 6000 } },
+      usage: { prompt_tokens: 912, prompt_tokens_details: { cached_tokens: 200 }, completion_tokens: 6000, total_tokens: 6912, completion_tokens_details: { reasoning_tokens: 6000 } },
     })
   })
   let stats: unknown
   await assert.rejects(truncated('system', 'payload', undefined, {
     disableThinking: true, onResponse: value => { stats = value },
   }), /complete/)
-  assert.deepEqual(stats, { finishReason: 'length', promptTokens: 912, completionTokens: 6000, totalTokens: 6912, reasoningTokens: 6000 })
+  assert.deepEqual(stats, { finishReason: 'length', promptTokens: 912, completionTokens: 6000, totalTokens: 6912, reasoningTokens: 6000, cachedTokens: 200 })
   for (const choice of [
     { finish_reason: 'length', message: { content: '{}' } },
     { finish_reason: 'stop', message: { content: '{}', tool_calls: [{}] } },

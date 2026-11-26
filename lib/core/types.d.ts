@@ -271,7 +271,7 @@ export interface EngineConfig {
     verify: boolean;
 }
 /** The host owns route selection, usage accounting, cancellation and request logging. */
-export type Generate = (system: string, payload: string, signal?: AbortSignal) => Promise<string>;
+export type Generate = (system: string, payload: string, signal?: AbortSignal, options?: GenerateOptions) => Promise<string>;
 export declare const reviewDecisionSchema: z.ZodObject<{
     item: z.ZodString;
     approved: z.ZodBoolean;
@@ -291,4 +291,17 @@ export interface RunResult {
     updated: number;
     retired: number;
     unchanged: boolean;
+}
+/** Prompt includes cached input; reasoning is a subset of completion, never added twice. */
+export interface ResponseUsage {
+    promptTokens?: number;
+    completionTokens?: number;
+    totalTokens?: number;
+    reasoningTokens?: number;
+    cachedTokens?: number;
+    finishReason?: string;
+}
+export interface GenerateOptions {
+    disableThinking?: boolean;
+    onResponse?: (usage: ResponseUsage) => void;
 }

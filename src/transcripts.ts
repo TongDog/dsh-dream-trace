@@ -14,6 +14,7 @@ export type TranscriptQuery = Pick<SessionQueryEngine, 'listSessions' | 'readSes
 /** Limits apply to complete selected turns, never to silently truncated text. */
 export interface TranscriptOptions {
   projectRoot: string
+  sessionIds?: readonly string[]
   cursors: Readonly<Record<string, number>>
   maxSessions: number
   maxChars: number
@@ -90,12 +91,14 @@ export async function collectTranscripts(query: TranscriptQuery, options: Transc
     batches: [], sessionsRead: 0, eventsSelected: 0, charsSelected: 2,
     skippedCrossProjectTurns: 0, skippedSyntheticTurns: 0, deferred: false,
   }
+  const selection = options.sessionIds === undefined ? undefined : new Set(options.sessionIds)
   const records = await query.listSessions(signal)
   records.sort((a, b) => a.header.createdAt - b.header.createdAt || a.header.id.localeCompare(b.header.id))
 
   for (const record of records) {
     signal?.throwIfAborted()
     const header = record.header
+    if (selection && !selection.has(header.id)) continue
     if (header.origin === 'subagent' || header.agentPreset === 'dreaming-worker') continue
     if (!await inProject(header.cwd)) continue
     const snapshot = await query.readSession(header.id)
@@ -220,4 +223,21 @@ function eventEvidence(event: SessionEvent, sessionId: string, toolNames: Readon
   }
   if (text.trim().length === 0 && !attachments?.length) return
   return { turn, ...(attachments?.length && { attachments }), sessionId, seq: event.seq, time: new Date(event.time).toISOString(), kind, text: redactSecrets(text) }
+}
+
+/** Metadata only: never read foreign or worker conversation bodies for the picker. */
+export async function listProjectSessions(query: TranscriptQuery, projectRoot: string, signal?: AbortSignal) {
+  const root = await realpath(projectRoot)
+  const result: Array<{ id: string; createdAt: string }> = []
+  for (const { header } of await query.listSessions(signal)) {
+    signal?.throwIfAborted()
+    if (header.origin === 'subagent' || header.agentPreset === 'dreaming-worker' || !header.cwd || !isAbsolute(header.cwd)) continue
+    try {
+      if (inside(root, await realpath(header.cwd))) result.push({ id: header.id, createdAt: new Date(header.createdAt).toISOString() })
+    } catch (error) {
+      if (!['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+    }
+  }
+  signal?.throwIfAborted()
+  return result.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
 }

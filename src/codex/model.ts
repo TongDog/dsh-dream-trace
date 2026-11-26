@@ -2,21 +2,11 @@
 import type { CodexConfig } from './config.ts'
 import { createCodexGenerator } from './codex-model.ts'
 
-interface ApiCallOptions {
-  disableThinking?: boolean
-  onResponse?: (stats: {
-    finishReason?: string
-    promptTokens?: number
-    completionTokens?: number
-    reasoningTokens?: number
-    totalTokens?: number
-  }) => void
-}
+import type { Generate } from '../core/types.ts'
 
-type ModelGenerate = (system: string, payload: string, signal?: AbortSignal, options?: ApiCallOptions) => Promise<string>
 const tokenCount = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
 
-export function createGenerator(config: CodexConfig, request: typeof fetch = fetch): ModelGenerate {
+export function createGenerator(config: CodexConfig, request: typeof fetch = fetch): Generate {
   if (config.model?.backend === 'codex') return createCodexGenerator(config, config.model)
   return async (system, payload, signal, options) => {
     const model = config.model
@@ -56,6 +46,7 @@ export function createGenerator(config: CodexConfig, request: typeof fetch = fet
       completionTokens: tokenCount(usage?.completion_tokens),
       reasoningTokens: tokenCount(usage?.completion_tokens_details?.reasoning_tokens),
       totalTokens: tokenCount(usage?.total_tokens),
+      cachedTokens: tokenCount(usage?.prompt_tokens_details?.cached_tokens ?? usage?.prompt_cache_hit_tokens),
     })
     if (data?.choices?.length !== 1 || choice?.finish_reason !== 'stop' || choice.message?.tool_calls?.length ||
       choice.message?.function_call || choice.message?.refusal || typeof choice.message?.content !== 'string' || !choice.message.content.trim()) {

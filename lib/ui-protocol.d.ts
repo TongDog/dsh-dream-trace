@@ -1,3 +1,4 @@
+import { type RunSettings } from './run-settings.ts';
 /** Shared, browser-safe contracts for the existing Harness Remote carrier. */
 import { z } from 'zod';
 import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol';
@@ -5,6 +6,30 @@ import { visibleFactSchema } from './core/types.ts';
 export declare const projectRequest: z.ZodObject<{
     projectRoot: z.ZodString;
 }, z.core.$strict>;
+export declare const runRequest: z.ZodObject<{
+    projectRoot: z.ZodString;
+    sessionIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
+}, z.core.$strict>;
+export declare const settingsRequest: z.ZodObject<{
+    projectRoot: z.ZodString;
+    settings: z.ZodObject<{
+        maxOutputTokens: z.ZodNumber;
+        turnConcurrency: z.ZodNumber;
+        maxInputChars: z.ZodNumber;
+        maxProposalChars: z.ZodNumber;
+        maxSessionsPerRun: z.ZodNumber;
+        maxEventsPerRun: z.ZodNumber;
+        runTimeoutSeconds: z.ZodNumber;
+        allowImageReview: z.ZodBoolean;
+        verify: z.ZodBoolean;
+    }, z.core.$strict>;
+}, z.core.$strict>;
+declare const conversationsResult: z.ZodArray<z.ZodObject<{
+    id: z.ZodString;
+    createdAt: z.ZodISODateTime;
+}, z.core.$strict>>;
+export type RunRequest = z.infer<typeof runRequest>;
+export type SettingsRequest = z.infer<typeof settingsRequest>;
 export declare const searchRequest: z.ZodObject<{
     projectRoot: z.ZodString;
     query: z.ZodString;
@@ -44,6 +69,7 @@ declare const updateStatusResult: z.ZodObject<{
 declare const runLogEntry: z.ZodObject<{
     at: z.ZodISODateTime;
     stage: z.ZodEnum<{
+        failed: "failed";
         collect: "collect";
         extract: "extract";
         validate: "validate";
@@ -51,7 +77,6 @@ declare const runLogEntry: z.ZodObject<{
         save: "save";
         done: "done";
         unchanged: "unchanged";
-        failed: "failed";
     }>;
     detail: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
@@ -65,11 +90,11 @@ declare const runLogResult: z.ZodNullable<z.ZodObject<{
     entries: z.ZodArray<z.ZodObject<{
         at: z.ZodISODateTime;
         stage: z.ZodEnum<{
+            failed: "failed";
             collect: "collect";
             extract: "extract";
             review: "review";
             done: "done";
-            failed: "failed";
             read: "read";
             reextract: "reextract";
             extracted: "extracted";
@@ -124,9 +149,42 @@ declare const snapshotResult: z.ZodObject<{
     }, z.core.$strict>>;
     autoRunAfterTurn: z.ZodBoolean;
     autoRunIntervalMinutes: z.ZodNumber;
+    settings: z.ZodOptional<z.ZodObject<{
+        maxOutputTokens: z.ZodNumber;
+        turnConcurrency: z.ZodNumber;
+        maxInputChars: z.ZodNumber;
+        maxProposalChars: z.ZodNumber;
+        maxSessionsPerRun: z.ZodNumber;
+        maxEventsPerRun: z.ZodNumber;
+        runTimeoutSeconds: z.ZodNumber;
+        allowImageReview: z.ZodBoolean;
+        verify: z.ZodBoolean;
+    }, z.core.$strict>>;
+    usage: z.ZodOptional<z.ZodObject<{
+        totals: z.ZodObject<{
+            calls: z.ZodNumber;
+            unknownCalls: z.ZodNumber;
+            promptTokens: z.ZodNumber;
+            completionTokens: z.ZodNumber;
+            totalTokens: z.ZodNumber;
+            cachedTokens: z.ZodNumber;
+            reasoningTokens: z.ZodNumber;
+        }, z.core.$strip>;
+        groups: z.ZodArray<z.ZodObject<{
+            calls: z.ZodNumber;
+            unknownCalls: z.ZodNumber;
+            promptTokens: z.ZodNumber;
+            completionTokens: z.ZodNumber;
+            totalTokens: z.ZodNumber;
+            cachedTokens: z.ZodNumber;
+            reasoningTokens: z.ZodNumber;
+            sessionIds: z.ZodArray<z.ZodString>;
+        }, z.core.$strip>>;
+    }, z.core.$strip>>;
     runLog: z.ZodOptional<z.ZodArray<z.ZodObject<{
         at: z.ZodISODateTime;
         stage: z.ZodEnum<{
+            failed: "failed";
             collect: "collect";
             extract: "extract";
             validate: "validate";
@@ -134,7 +192,6 @@ declare const snapshotResult: z.ZodObject<{
             save: "save";
             done: "done";
             unchanged: "unchanged";
-            failed: "failed";
         }>;
         detail: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>>;
@@ -238,7 +295,9 @@ export interface DreamingUiRemote {
     organizeWiki(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<{
         revision: number;
     }>>;
-    run(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<DreamingRunResult>>;
+    conversations(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof conversationsResult>>>;
+    saveSettings(request: SettingsRequest, signal?: AbortSignal): Promise<RemoteResult<RunSettings>>;
+    run(request: RunRequest, signal?: AbortSignal): Promise<RemoteResult<DreamingRunResult>>;
     setVisibility(request: VisibilityRequest, signal?: AbortSignal): Promise<RemoteResult<{
         revision: number;
     }>>;

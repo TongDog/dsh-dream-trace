@@ -61,7 +61,9 @@ test('Codex backend is explicit and old API configurations remain compatible', a
 test('Codex generation uses stdin, an isolated read-only ephemeral worker and removes temporary evidence', async t => {
   const f = await fixture(t)
   const payload = JSON.stringify({ events: [], text: 'Evidence with `commands` and $(substitution) stays data' })
-  assert.deepEqual(JSON.parse(await createGenerator(f.config)('Memory extraction instructions', payload)), { updates: [], retire: [] })
+  const usage: unknown[] = []
+  assert.deepEqual(JSON.parse(await createGenerator(f.config)('Memory extraction instructions', payload, undefined, { onResponse: value => usage.push(value) })), { updates: [], retire: [] })
+  assert.deepEqual(usage, [{ promptTokens: 1, completionTokens: 1, cachedTokens: undefined }])
   const [call] = await f.calls()
   assert.equal(call.input, payload)
   assert.equal(call.worker, '1')

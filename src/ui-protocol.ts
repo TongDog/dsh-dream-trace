@@ -1,3 +1,5 @@
+import { runSettingsSchema, sessionSelectionSchema, type RunSettings } from './run-settings.ts'
+import { usageSummarySchema } from './core/usage-schema.ts'
 /** Shared, browser-safe contracts for the existing Harness Remote carrier. */
 import { z } from 'zod'
 import type { RemoteResult, TypertCodec, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
@@ -7,6 +9,11 @@ const count = z.number().int().nonnegative().safe()
 const root = z.string().min(1).max(4096)
 const id = z.string().min(1).max(256)
 export const projectRequest = z.object({ projectRoot: root }).strict()
+export const runRequest = projectRequest.extend({ sessionIds: sessionSelectionSchema.optional() }).strict()
+export const settingsRequest = projectRequest.extend({ settings: runSettingsSchema }).strict()
+const conversationsResult = z.array(z.object({ id, createdAt: z.iso.datetime() }).strict())
+export type RunRequest = z.infer<typeof runRequest>
+export type SettingsRequest = z.infer<typeof settingsRequest>
 export const searchRequest = projectRequest.extend({ query: z.string().max(12000), limit: z.number().int().positive().safe().optional() }).strict()
 export const factRequest = projectRequest.extend({ id }).strict()
 export const visibilityRequest = factRequest.extend({ visible: z.boolean(), expectedRevision: count }).strict()
@@ -43,7 +50,7 @@ const statusResult = z.object({
   revisions: z.array(z.object({ revision: count, createdAt: z.iso.datetime(), facts: count }).strict()),
   autoRunAfterTurn: z.boolean(), autoRunIntervalMinutes: count,
 }).strict()
-const snapshotResult = statusResult.extend({ runLog: z.array(runLogEntry).optional(), wiki: z.array(wikiPageSchema).default([]), memories: z.array(visibleFactSchema), hiddenMemoryIds: z.array(id).default([]) }).strict()
+const snapshotResult = statusResult.extend({ settings: runSettingsSchema.optional(), usage: usageSummarySchema.optional(), runLog: z.array(runLogEntry).optional(), wiki: z.array(wikiPageSchema).default([]), memories: z.array(visibleFactSchema), hiddenMemoryIds: z.array(id).default([]) }).strict()
 const runResult = z.object({
   reviewDecisions: z.array(reviewedItemSchema).optional(),
   revision: count, processedSessions: count, created: count, updated: count, retired: count,
@@ -71,7 +78,9 @@ export interface DreamingUiRemote {
   search(request: SearchRequest, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof visibleFactSchema>[]>>
   read(request: FactRequest, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof visibleFactSchema>>>
   organizeWiki(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<{ revision: number }>>
-  run(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<DreamingRunResult>>
+  conversations(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof conversationsResult>>>
+  saveSettings(request: SettingsRequest, signal?: AbortSignal): Promise<RemoteResult<RunSettings>>
+  run(request: RunRequest, signal?: AbortSignal): Promise<RemoteResult<DreamingRunResult>>
   setVisibility(request: VisibilityRequest, signal?: AbortSignal): Promise<RemoteResult<{ revision: number }>>
   setLevel(request: LevelRequest, signal?: AbortSignal): Promise<RemoteResult<{ revision: number }>>
   forget(request: FactRequest, signal?: AbortSignal): Promise<RemoteResult<{ revision: number }>>
@@ -100,7 +109,9 @@ const definitions = {
   search: { request: searchRequest, result: z.array(visibleFactSchema) },
   read: { request: factRequest, result: visibleFactSchema },
   organizeWiki: { request: projectRequest, result: revisionResult },
-  run: { request: projectRequest, result: runResult },
+  conversations: { request: projectRequest, result: conversationsResult },
+  saveSettings: { request: settingsRequest, result: runSettingsSchema },
+  run: { request: runRequest, result: runResult },
   setVisibility: { request: visibilityRequest, result: revisionResult },
   setLevel: { request: levelRequest, result: revisionResult },
   forget: { request: factRequest, result: revisionResult },

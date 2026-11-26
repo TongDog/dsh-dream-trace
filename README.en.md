@@ -4,7 +4,7 @@
 
 **Codex support:** [Dream Trace](codex-plugin/README.md) is a standalone Codex plugin using hooks for evidence capture and MCP for recall, consolidation and rollback. It shares the memory core and does not require Harness. Build its standalone archive with `npm run pack:codex`.
 
-An independent project-memory plugin for **DeepSeek Harness 0.2.2-rc.1**, requiring **Node.js >=24.9.0**. Consolidates completed conversations into evidence-linked observations, corrects outdated notes, injects a bounded index into later sessions, and supports rollback. Version **0.4.2** adds live consolidation progress and a timestamped run log to the **Memory** page in the dsh Web sidebar. It is not an official DeepSeek or Anthropic product.
+An independent project-memory plugin for **DeepSeek Harness 0.2.2-rc.1 – 0.2.2-rc.5**, requiring **Node.js >=24.9.0**. Consolidates completed conversations into evidence-linked observations, corrects outdated notes, injects a bounded index into later sessions, and supports rollback. Version **0.4.2** adds live consolidation progress and a timestamped run log to the **Memory** page in the dsh Web sidebar. It is not an official DeepSeek or Anthropic product.
 
 [Install](#install-and-enable) · [Memory page](#memory-page) · [Operations](#operations) · [Architecture](#architecture) · [Configuration](#configuration) · [Development](#development-and-verification)
 
@@ -137,3 +137,7 @@ node scripts/verify-package.mjs
 Bump `version` in `package.json` (and update `package-lock.json` and install filenames) for every release. The update check compares the public manifest's `version`; without a bump it reports no update.
 
 Tests cover evidence validation, correction, rollback, cancellation, concurrent writers, project isolation, real DSH sessions, durable recall, tool schemas, optional Web Remote access, update-check version comparison and feed failures, and unload cleanup. Scripted adapters exercise the actual DSH loop without online credentials. They establish implementation behavior, not live-model memory quality or browser rendering. See [compatibility requirements](docs/compatibility.md) and the [verification record](docs/verification.md) for the checks actually completed.
+
+Token usage: the “Token usage” tab shows persisted consolidation usage for the selected project or conversation, with totals and pie charts. Counts start when this feature is enabled; historical calls are not backfilled. Shared merge/review calls are counted once at project level. Failed calls retain reported usage, missing usage is marked unknown, and memory rollback does not reset accounting. Codex exposes the same accounting through `dream_status`.
+
+Manual consolidation: click “Start consolidation”, select conversations (or Select all), then confirm. Only selected conversations are processed; existing cursors and per-run budgets still apply. Deferred content can be selected again. The “Run settings” tab saves per-project output token, turn concurrency, input/proposal, session/event, timeout, review and image-review settings for subsequent manual and automatic runs, including after restart. Progress appears in “Consolidation log”.

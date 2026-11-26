@@ -1,8 +1,9 @@
+import type { ResponseUsage } from './core/types.ts'
 /** Run model-only consolidation in a replayable, isolated dsh Agent session. */
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
-import { createUserMessage, type ImageBlock } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, lastAssistantStreamChunk, type ImageBlock } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -27,7 +28,7 @@ declare module '@deepseek-ai/dsh-llm' {
  * @param signal Caller and plugin lifecycle cancellation.
  * @returns The one model response, after a durable session flush.
  */
-export async function generateInSession(ctx: Context, config: DreamingConfig, projectRoot: string, system: string, payload: string, signal: AbortSignal, images: ImageBlock[] = []): Promise<string> {
+export async function generateInSession(ctx: Context, config: DreamingConfig, projectRoot: string, system: string, payload: string, signal: AbortSignal, images: ImageBlock[] = [], onResponse?: (usage: ResponseUsage) => void): Promise<string> {
   signal.throwIfAborted()
   const handle = await ctx.agents.create({
     sessionId: SessionId(`dreaming-worker-${randomUUID()}`),
@@ -68,6 +69,17 @@ export async function generateInSession(ctx: Context, config: DreamingConfig, pr
     return text
   } finally {
     signal.removeEventListener('abort', cancel)
-    await handle.dispose()
+    try {
+      const events = onResponse ? (await ctx.sessionQuery.readSession(agent.id)).events : []
+      for (const event of events) {
+        if (event.type !== 'assistant/message' && event.type !== 'assistant/attempt') continue
+        const usage = event.type === 'assistant/message' ? event.data.usage : lastAssistantStreamChunk(event.data.stream, 'usage')?.usage
+        onResponse?.(usage ? {
+          promptTokens: usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0),
+          completionTokens: usage.outputTokens, totalTokens: usage.totalTokens,
+          cachedTokens: usage.cacheReadTokens, reasoningTokens: usage.reasoningTokens,
+        } : {})
+      }
+    } finally { await handle.dispose() }
   }
 }

@@ -151,9 +151,15 @@ test('real DSH sessions produce persistent memories and later logged recall with
     assert.equal(result.created, 1)
     assert.equal(result.updated, 0)
     assert.equal(result.revision, 1)
+    const usage = (await f.ctx.dreaming.snapshot(f.projectRoot)).usage
+    assert.equal(usage.totals.calls, 3)
+    assert.equal(usage.totals.totalTokens, 90)
+    assert.equal(usage.totals.unknownCalls, 0)
+    assert.equal(usage.groups.length, 1)
     const requestsAfterFirstRun = f.adapter.requests.length
     const again = await f.ctx.dreaming.run(f.projectRoot)
     assert.equal(again.unchanged, true)
+    assert.deepEqual((await f.ctx.dreaming.snapshot(f.projectRoot)).usage, usage)
     assert.equal(f.adapter.requests.length, requestsAfterFirstRun, 'processed history and workers must not cause more inference')
 
     const sessions = await f.ctx.sessionQuery.listSessions()
@@ -382,4 +388,35 @@ test('PTC callers keep their executor while memory workers expose neither tools 
   } finally {
     await f.close()
   }
+})
+
+test('selected runs advance only selected cursors and use persisted project settings after restart', { timeout: 30000 }, async () => {
+  const f = await fixture()
+  try {
+    for (const id of ['selected-a', 'selected-b']) {
+      const agent = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+      await send(agent, instruction)
+    }
+    const original = f.ctx.dreaming.config
+    const settings = { ...(await f.ctx.dreaming.snapshot(f.projectRoot)).settings, maxOutputTokens: 1234, turnConcurrency: 1, verify: false }
+    await f.ctx.dreaming.saveSettings(f.projectRoot, settings)
+    await f.plugin.dispose()
+    await f.ctx.plugin(Dreaming, original)
+    assert.deepEqual((await f.ctx.dreaming.snapshot(f.projectRoot)).settings, settings)
+    await assert.rejects(f.ctx.dreaming.run(f.projectRoot, undefined, []))
+    await assert.rejects(f.ctx.dreaming.run(f.projectRoot, undefined, ['unknown']), /not available/)
+    const before = f.adapter.requests.length
+    const result = await f.ctx.dreaming.run(f.projectRoot, undefined, ['selected-b'])
+    assert.equal(result.processedSessions, 1)
+    const log = f.ctx.dreaming.runLog(f.projectRoot)!
+    assert.deepEqual([...new Set(log.turns.map(turn => turn.session))], ['selected-b'])
+    const requests = f.adapter.requests.slice(before)
+    assert.equal(requests.length, 2, 'saved verify=false suppresses the review call')
+    assert.ok(requests.every(request => request.maxTokens === 1234))
+    const { readFile } = await import('node:fs/promises')
+    const snapshot = await f.ctx.dreaming.snapshot(f.projectRoot)
+    const state = JSON.parse(await readFile(join(snapshot.storageDirectory, `revision-${snapshot.revision}.json`), 'utf8'))
+    assert.deepEqual(Object.keys(state.cursors), ['selected-b'])
+    assert.ok((await f.ctx.dreaming.conversations(f.projectRoot)).every(item => !item.id.startsWith('dreaming-worker-')))
+  } finally { await f.close() }
 })
