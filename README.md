@@ -12,7 +12,7 @@ Dreaming 是一个面向 **DeepSeek Harness（dsh）** 的社区插件。它回�
 
 | 项目 | 当前实现 |
 |---|---|
-| 插件版本 | `0.4.2` |
+| 当前开发版本 | `0.5.1` |
 | npm 包 | [dsh-plugin-dreaming](https://www.npmjs.com/package/dsh-plugin-dreaming) |
 | 兼容基线 | **DeepSeek Harness `0.2.2-rc.1 – 0.2.2-rc.5`** |
 | 运行环境 | Node.js `>=24.9.0` |
@@ -42,7 +42,7 @@ dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.2.tgz
 npm ci
 npm run check
 npm pack
-dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.2.tgz
+dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.5.1.tgz
 ```
 
 将包路径替换为实际生成文件的绝对路径。以上 npm 包提供 dsh 插件；Codex 版本按 [Dream Trace 安装说明](codex-plugin/README.md) 单独构建和安装。
@@ -333,4 +333,4 @@ node scripts/verify-package.mjs
 
 Token 统计：在「Token 统计」页签查看当前项目或单个对话的累计用量及占比饼图。仅累计启用该功能后的复盘，不回填历史请求；跨对话合并与审查作为共享消耗在项目中统计一次。失败请求保留已返回的用量，未返回用量的请求标记为未知，记忆回滚不会清除统计。Codex 可通过 `dream_status` 查看相同口径的数据。
 
-手动复盘：点击「开始复盘」后勾选对话，可用「全选」或「清空选择」，确认后仅处理所选对话。已处理内容按游标跳过，达到本次预算的剩余内容可再次选择继续复盘。「复盘设置」可按项目保存最大输出 token、Turn 并行数、输入/提案字符上限、会话/事件数量、超时、审查及图片审查设置，后续手动和自动复盘使用该设置，重启后仍保留。执行进度在「复盘日志」查看。
+手动复盘：点击「开始复盘」后勾选对话，可用「全选」或「清空选择」，确认后仅处理所选对话。已处理内容按游标跳过，会话、事件和输入上限按批生效，手动多选会自动继续下一批，直到所选内容处理完毕。取消、报错或整次复盘超时会停止后续批次，已保存的批次保留；自动复盘仍只执行一批。「复盘设置」可按项目保存最大输出 token、Turn 并行数、输入/提案字符上限、会话/事件数量、超时、审查及图片审查设置，后续手动和自动复盘使用该设置，重启后仍保留。执行进度在「复盘日志」查看。

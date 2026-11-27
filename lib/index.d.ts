@@ -3,7 +3,7 @@ import { type RunSettings } from './run-settings.ts';
 import { Context, Service } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { type ConfigInput, type DreamingConfig } from './config.ts';
-import { type MemoryLevel } from './core/index.ts';
+import { type MemoryLevel, type RunResult } from './core/index.ts';
 import type { RunLog, UpdateStatus } from './ui-protocol.ts';
 export { Config } from './config.ts';
 export type { DreamingConfig, ConfigInput } from './config.ts';
@@ -78,18 +78,11 @@ export declare class DreamingService extends Service {
     protected [Service.init](): Promise<void>;
     /** Resolve only the caller's current, explicitly enabled local project. */
     projectForAgent(agent: Agent | undefined): Promise<string>;
-    /** Consolidate one bounded batch; concurrent runs for a project are rejected. */
-    run(projectRoot: string, signal?: AbortSignal, selectedSessionIds?: string[]): Promise<{
+    /** Automatic runs take one bounded batch; explicit selections drain bounded batches under one project operation. */
+    run(projectRoot: string, signal?: AbortSignal, selectedSessionIds?: string[]): Promise<RunResult & {
         sessionsRead: number;
         eventsSelected: number;
         deferred: boolean;
-        reviewDecisions?: import("zod").infer<typeof import("./core/types.ts").reviewedItemSchema>[];
-        revision: number;
-        processedSessions: number;
-        created: number;
-        updated: number;
-        retired: number;
-        unchanged: boolean;
     }>;
     conversations(projectRoot: string, signal?: AbortSignal): Promise<{
         id: string;

@@ -25,7 +25,7 @@ Alternatively, build and install a tarball from this repository:
 npm ci
 npm run check
 npm pack
-dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.2.tgz
+dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.5.1.tgz
 ```
 
 The bundle starts with an empty allowlist. Create a workspace overlay `dreaming.patch.yml`:
@@ -140,4 +140,4 @@ Tests cover evidence validation, correction, rollback, cancellation, concurrent 
 
 Token usage: the “Token usage” tab shows persisted consolidation usage for the selected project or conversation, with totals and pie charts. Counts start when this feature is enabled; historical calls are not backfilled. Shared merge/review calls are counted once at project level. Failed calls retain reported usage, missing usage is marked unknown, and memory rollback does not reset accounting. Codex exposes the same accounting through `dream_status`.
 
-Manual consolidation: click “Start consolidation”, select conversations (or Select all), then confirm. Only selected conversations are processed; existing cursors and per-run budgets still apply. Deferred content can be selected again. The “Run settings” tab saves per-project output token, turn concurrency, input/proposal, session/event, timeout, review and image-review settings for subsequent manual and automatic runs, including after restart. Progress appears in “Consolidation log”.
+Manual consolidation: click “Start consolidation”, select conversations (or Select all), then confirm. Only selected conversations are processed. Manual selections continue through bounded batches automatically; existing cursors skip processed content. Errors, cancellation or the overall timeout stop subsequent batches while preserving committed batches. Automatic runs still process one batch. The “Run settings” tab saves per-project output token, turn concurrency, input/proposal, session/event, timeout, review and image-review settings for subsequent manual and automatic runs, including after restart. Progress appears in “Consolidation log”.

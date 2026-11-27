@@ -420,3 +420,77 @@ test('selected runs advance only selected cursors and use persisted project sett
     assert.ok((await f.ctx.dreaming.conversations(f.projectRoot)).every(item => !item.id.startsWith('dreaming-worker-')))
   } finally { await f.close() }
 })
+
+test('one manual selection drains all selected conversations across bounded batches', { timeout: 30000 }, async () => {
+  const f = await fixture({ maxSessionsPerRun: 1, verify: false })
+  try {
+    for (const id of ['multi-a', 'multi-b', 'not-selected']) {
+      const agent = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+      await send(agent, instruction)
+    }
+    const extracted: string[] = []
+    f.adapter.responder = request => {
+      const text = request.messages.filter(message => message.role === 'user').flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).find(text => text.startsWith('{"'))!
+      const payload = JSON.parse(text)
+      if (payload.turns) {
+        extracted.push(payload.turns.find((turn: { background: boolean }) => !turn.background).session)
+        return JSON.stringify({ candidates: [], readRequests: [] })
+      }
+      return JSON.stringify({ updates: [], retire: [] })
+    }
+    const result = await f.ctx.dreaming.run(f.projectRoot, undefined, ['multi-a', 'multi-b'])
+    assert.equal(result.processedSessions, 2)
+    assert.equal(result.deferred, false)
+    assert.deepEqual(extracted, ['multi-a', 'multi-b'])
+    assert.deepEqual([...new Set(f.ctx.dreaming.runLog(f.projectRoot)!.turns.map(turn => turn.session))], ['multi-a', 'multi-b'])
+    const requests = f.adapter.requests.length
+    assert.equal((await f.ctx.dreaming.run(f.projectRoot, undefined, ['multi-a', 'multi-b'])).unchanged, true)
+    assert.equal(f.adapter.requests.length, requests)
+  } finally { await f.close() }
+})
+
+test('manual event-sized batches count sessions once and freeze newly arriving turns', { timeout: 30000 }, async () => {
+  const f = await fixture({ maxEventsPerRun: 2, verify: false })
+  try {
+    const sources: Agent[] = []
+    for (const id of ['event-a', 'event-b']) {
+      const agent = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+      await send(agent, instruction)
+      await send(agent, instruction)
+      sources.push(agent)
+    }
+    let addedTurn = false
+    f.adapter.responder = async request => {
+      if (!String(request.sessionId).startsWith('dreaming-worker-')) return 'Acknowledged.'
+      const text = request.messages.filter(message => message.role === 'user').flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).find(text => text.startsWith('{"'))!
+      const payload = JSON.parse(text)
+      if (payload.turns) {
+        if (!addedTurn) { addedTurn = true; await send(sources[0], instruction) }
+        return JSON.stringify({ candidates: [], readRequests: [] })
+      }
+      return JSON.stringify({ updates: [], retire: [] })
+    }
+    const result = await f.ctx.dreaming.run(f.projectRoot, undefined, ['event-a', 'event-b'])
+    assert.equal(result.processedSessions, 2)
+    assert.equal(result.sessionsRead, 2)
+    assert.equal(result.eventsSelected, 8)
+    assert.equal(result.deferred, false)
+    assert.equal(f.ctx.dreaming.runLog(f.projectRoot)!.turns.length, 4)
+    const later = await f.ctx.dreaming.run(f.projectRoot, undefined, ['event-a', 'event-b'])
+    assert.equal(later.processedSessions, 1)
+    assert.equal(later.eventsSelected, 2, 'a newly arrived turn is left for a future run')
+  } finally { await f.close() }
+})
+
+test('automatic runs retain one-batch budgets instead of draining all conversations', { timeout: 30000 }, async () => {
+  const f = await fixture({ maxSessionsPerRun: 1, verify: false })
+  try {
+    for (const id of ['auto-a', 'auto-b']) {
+      const agent = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+      await send(agent, instruction)
+    }
+    const result = await f.ctx.dreaming.run(f.projectRoot)
+    assert.equal(result.processedSessions, 1)
+    assert.equal(result.deferred, true)
+  } finally { await f.close() }
+})

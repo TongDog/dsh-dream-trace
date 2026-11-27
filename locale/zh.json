@@ -14,7 +14,7 @@
     "runStage.done": "复盘完成",
     "runStage.unchanged": "没有新会话需要处理",
     "runStage.failed": "复盘失败",
-    "reviewTurns": "本批审查轮次",
+    "reviewTurns": "本次复盘轮次",
     "stageLog": "阶段记录",
     "noRunLog": "本次启动后尚未运行复盘。",
     "stage.queued": "待提取",
@@ -157,7 +157,7 @@
     "settingsSaved": "复盘设置已保存。",
     "settingsHint": "设置按项目保存，重启后保留，并用于后续手动及自动复盘。最大输出 token 是每次模型请求的上限；输入字符上限必须大于提案字符上限加 1000。",
     "selectConversations": "选择要复盘的对话",
-    "selectionHint": "仅处理勾选对话中尚未复盘的内容，已处理内容自动跳过。每次复盘仍受会话、事件和输入预算限制，未处理部分可再次选择继续复盘。",
+    "selectionHint": "仅处理勾选对话中尚未复盘的内容。会话、事件和输入上限按批生效，达到上限后自动继续下一批，直到所选内容处理完毕；遇到错误、取消或整次复盘超时则停止，已保存的批次保留。",
     "selectAll": "全选",
     "clearSelection": "清空选择",
     "selectedCount": "已选择",
@@ -168,10 +168,11 @@
     "setting.turnConcurrency": "Turn 并行数",
     "setting.maxInputChars": "输入字符上限",
     "setting.maxProposalChars": "提案字符上限",
-    "setting.maxSessionsPerRun": "每次会话数上限",
-    "setting.maxEventsPerRun": "每次事件数上限",
+    "setting.maxSessionsPerRun": "单批会话数上限",
+    "setting.maxEventsPerRun": "单批事件数上限",
     "setting.runTimeoutSeconds": "复盘超时（秒）",
     "setting.verify": "独立语义审查",
-    "setting.allowImageReview": "允许模型查看所需图片"
+    "setting.allowImageReview": "允许模型查看所需图片",
+    "processedSessions": "已处理对话数"
   }
 }
