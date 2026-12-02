@@ -22,7 +22,8 @@ window.__ModuleLoader__.load({
 .dreaming-page button,.dreaming-page input,.dreaming-page select{font:inherit;color:inherit;line-height:1.4}.dreaming-page button{cursor:pointer}.dreaming-page button:disabled{cursor:default;opacity:.5}
 .dreaming-page button:focus-visible,.dreaming-page input:focus-visible,.dreaming-page select:focus-visible,.dreaming-page a:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px}
 .dreaming-button{border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-base);padding:8px 13px;white-space:nowrap;min-height:36px}
-.dreaming-button:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1)}.dreaming-button.primary{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground);border-color:transparent}.dreaming-button.danger{color:var(--dsw-alias-state-error-primary)}
+.dreaming-button:not(.primary):hover:not(:disabled){background:var(--dsw-alias-bg-layer-1)}.dreaming-button.primary{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground);border-color:transparent}
+.dreaming-button.primary:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-brand-primary) 90%,var(--dsw-alias-label-primary-foreground))}.dreaming-button.danger{color:var(--dsw-alias-state-error-primary)}
 .dreaming-field{display:grid;gap:6px}.dreaming-select,.dreaming-search{border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-base);padding:9px 12px;min-width:0;min-height:39px}.dreaming-project{width:min(100%,660px);margin-bottom:20px}
 .dreaming-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 22px}.dreaming-stat{border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:14px 17px;background:var(--dsw-alias-bg-layer-1)}.dreaming-stat strong{display:block;font-size:26px;line-height:1.3;font-weight:600;margin:3px 0}.dreaming-stat span{font-size:12px;color:var(--dsw-alias-label-secondary)}
 .dreaming-tabs{flex-wrap:wrap;gap:20px;border-bottom:1px solid var(--dsw-alias-border-l1);margin-bottom:18px}.dreaming-tab{border:0;background:transparent;padding:9px 0 12px;color:var(--dsw-alias-label-secondary)!important;border-bottom:2px solid transparent}.dreaming-tab[aria-pressed="true"]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary)!important;font-weight:600}
@@ -218,10 +219,10 @@ window.__ModuleLoader__.load({
           if (alive.current) setUpdateBusy(false);
         }
       }, [call]);
-      const load = useCallback(async (root, clearError = true) => {
+      const load = useCallback(async (root, { background = false, clearError = !background } = {}) => {
         if (!root) return;
         const requestVersion = ++version.current;
-        setLoading(true);
+        setLoading(!background);
         if (clearError) setError('');
         try {
           const value = await call('snapshot', { projectRoot: root });
@@ -264,10 +265,10 @@ window.__ModuleLoader__.load({
         void load(project);
       }, [project, load]);
       useEffect(() => {
-        if (busy !== 'run' && !snapshot?.running) return;
-        const timer = setTimeout(() => void load(project, false), 2000);
+        if (loading || (busy !== 'run' && !snapshot?.running)) return;
+        const timer = setTimeout(() => void load(project, { background: true }), 2000);
         return () => clearTimeout(timer);
-      }, [snapshot, busy, project, load]);
+      }, [snapshot, busy, loading, project, load]);
       async function act(method, extra = {}) {
         if (busy || !project) return;
         const root = project;
@@ -286,8 +287,8 @@ window.__ModuleLoader__.load({
         } finally {
           if (alive.current && currentProject.current === root) {
             // Read even after failure: a disconnected response can hide a committed revision.
-            setBusy(false);
-            await load(root, false);
+            await load(root, { background: method === 'run', clearError: false });
+            if (alive.current && currentProject.current === root) setBusy(false);
           }
         }
       }

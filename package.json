@@ -58,10 +58,12 @@
     "build:codex": "node scripts/build-codex.mjs",
     "pack:codex": "npm run build:codex && npm pack ./codex-plugin",
     "test:turn-memory": "node --import tsx scripts/test-turn-memory.mjs",
+    "test:turn-memory:report": "node scripts/build-turn-memory-report.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
     "check": "npm run typecheck && npm test && npm run build",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "fixtures:reset": "node --import tsx scripts/reset-memory-fixtures.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.1.0",

@@ -49,7 +49,7 @@ export const Config = Schema.object({
   maxFactsPerRun: Schema.number().default(20),
   maxIndexChars: Schema.number().default(4000),
   maxOutputTokens: Schema.number().default(6000),
-  runTimeoutSeconds: Schema.number().default(180),
+  runTimeoutSeconds: Schema.number().default(180).description('Timeout for each model call in seconds, not for the entire consolidation.'),
   searchLimit: Schema.number().default(20),
   turnConcurrency: Schema.number().min(1).max(16).default(3).description('Maximum concurrent turn extraction workers per project.'),
   allowImageReview: Schema.boolean().default(false).description('Allow requested images to be sent to the configured model for visual interpretation. Otherwise use local OCR.'),

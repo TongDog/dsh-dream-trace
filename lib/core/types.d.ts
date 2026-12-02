@@ -303,5 +303,10 @@ export interface ResponseUsage {
 }
 export interface GenerateOptions {
     disableThinking?: boolean;
+    reasoningEffort?: 'none' | 'low' | 'high' | 'max';
     onResponse?: (usage: ResponseUsage) => void;
+    onModelOutput?: (output: {
+        text?: string;
+        reasoning?: string;
+    }) => void;
 }

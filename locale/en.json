@@ -157,7 +157,7 @@
     "settingsSaved": "Run settings saved.",
     "settingsHint": "Settings are saved per project and survive restarts, applying to future manual and automatic runs. Output tokens are capped per model call. Input characters must exceed proposal characters plus 1000.",
     "selectConversations": "Choose conversations to consolidate",
-    "selectionHint": "Only unprocessed content in selected conversations is consolidated. Session, event and input limits apply per batch; batches continue automatically until the selection is processed. Errors, cancellation or the overall run timeout stop processing; committed batches are preserved.",
+    "selectionHint": "Only unprocessed content in selected conversations is consolidated. Session, event and input limits apply per batch; batches continue automatically until the selection is processed. Errors, cancellation or a model call timeout stop processing; committed batches are preserved.",
     "selectAll": "Select all",
     "clearSelection": "Clear selection",
     "selectedCount": "Selected",
@@ -170,7 +170,7 @@
     "setting.maxProposalChars": "Maximum proposal characters",
     "setting.maxSessionsPerRun": "Sessions per batch",
     "setting.maxEventsPerRun": "Events per batch",
-    "setting.runTimeoutSeconds": "Run timeout (seconds)",
+    "setting.runTimeoutSeconds": "Model call timeout (seconds)",
     "setting.verify": "Independent semantic review",
     "setting.allowImageReview": "Allow model image review",
     "processedSessions": "Conversations processed"

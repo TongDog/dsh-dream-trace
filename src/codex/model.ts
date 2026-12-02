@@ -13,12 +13,15 @@ export function createGenerator(config: CodexConfig, request: typeof fetch = fet
     if (!model || model.backend !== 'api') throw new Error('Configure model in Dream Trace config.json before running consolidation')
     const key = process.env[model.apiKeyEnv]
     if (!key) throw new Error(`Set ${model.apiKeyEnv} in the MCP server environment before running consolidation`)
+    const effort = options?.reasoningEffort
+    if (options?.disableThinking && effort !== undefined && effort !== 'none') throw new Error('Conflicting thinking and reasoning effort options')
     const response = await request(`${model.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST', redirect: 'error', signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       body: JSON.stringify({ model: model.name, messages: [{ role: 'system', content: system }, { role: 'user', content: payload }],
         response_format: { type: 'json_object' }, [model.tokenLimitField]: config.maxOutputTokens, stream: false,
-        ...(options?.disableThinking && { thinking: { type: 'disabled' } }) }),
+        ...(effort !== undefined ? { reasoning_effort: effort, thinking: { type: effort === 'none' ? 'disabled' : 'enabled' } }
+          : options?.disableThinking ? { thinking: { type: 'disabled' } } : {}) }),
     })
     // Provider error bodies may echo credentials or evidence; never surface them.
     if (!response.ok) { await response.body?.cancel(); throw new Error(`Dream Trace model request failed (HTTP ${response.status})`) }
@@ -48,6 +51,13 @@ export function createGenerator(config: CodexConfig, request: typeof fetch = fet
       totalTokens: tokenCount(usage?.total_tokens),
       cachedTokens: tokenCount(usage?.prompt_tokens_details?.cached_tokens ?? usage?.prompt_cache_hit_tokens),
     })
+    if (options?.onModelOutput) {
+      const message = choice?.message
+      options.onModelOutput({
+        text: typeof message?.content === 'string' ? message.content : undefined,
+        reasoning: typeof message?.reasoning_content === 'string' ? message.reasoning_content : undefined,
+      })
+    }
     if (data?.choices?.length !== 1 || choice?.finish_reason !== 'stop' || choice.message?.tool_calls?.length ||
       choice.message?.function_call || choice.message?.refusal || typeof choice.message?.content !== 'string' || !choice.message.content.trim()) {
       throw new Error('Expected one complete, non-refused text response without tool calls')

@@ -494,3 +494,45 @@ test('automatic runs retain one-batch budgets instead of draining all conversati
     assert.equal(result.deferred, true)
   } finally { await f.close() }
 })
+
+test('selected batches get a fresh model timeout even when their combined duration exceeds it', { timeout: 15000 }, async () => {
+  const f = await fixture({ maxSessionsPerRun: 1, verify: false })
+  try {
+    for (const id of ['timeout-a', 'timeout-b']) {
+      const agent = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+      await send(agent, instruction)
+    }
+    await f.ctx.dreaming.saveSettings(f.projectRoot, { ...(await f.ctx.dreaming.snapshot(f.projectRoot)).settings, runTimeoutSeconds: 2 })
+    f.adapter.responder = async request => {
+      await delay(1100, undefined, { signal: request.signal })
+      return JSON.stringify({ candidates: [], readRequests: [] })
+    }
+    const result = await f.ctx.dreaming.run(f.projectRoot, undefined, ['timeout-a', 'timeout-b'])
+    assert.equal(result.processedSessions, 2)
+    assert.equal(result.deferred, false)
+    assert.equal(f.ctx.dreaming.runLog(f.projectRoot)!.entries.at(-1)?.stage, 'done')
+  } finally { await f.close() }
+})
+
+test('one slow model call is aborted without publishing and releases workers for retry', { timeout: 15000 }, async () => {
+  const f = await fixture()
+  try {
+    const agent = await f.harness.create(SessionId('timeout-slow'), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+    await send(agent, instruction)
+    await f.ctx.dreaming.saveSettings(f.projectRoot, { ...(await f.ctx.dreaming.snapshot(f.projectRoot)).settings, runTimeoutSeconds: 1 })
+    let observedAbort = false
+    f.adapter.responder = async request => {
+      try { await delay(10000, undefined, { signal: request.signal }) }
+      catch (error) { observedAbort = request.signal?.aborted === true; throw error }
+      return JSON.stringify({ candidates: [], readRequests: [] })
+    }
+    await assert.rejects(f.ctx.dreaming.run(f.projectRoot, undefined, ['timeout-slow']), { name: 'TimeoutError' })
+    assert.equal(observedAbort, true)
+    const status = await f.ctx.dreaming.status(f.projectRoot)
+    assert.equal(status.revision, 0)
+    assert.equal(status.running, false)
+    assert.equal(f.ctx.agents.list().some(worker => worker.id.startsWith('dreaming-worker-')), false)
+    f.adapter.responder = undefined
+    assert.equal((await f.ctx.dreaming.run(f.projectRoot, undefined, ['timeout-slow'])).created, 1)
+  } finally { await f.close() }
+})

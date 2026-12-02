@@ -1,10 +1,11 @@
 // Run with npm run test:turn-memory. All stores are isolated from the user's projects.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { parseArgs } from 'node:util'
+import { appendFileSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises'
+import { basename, join, resolve } from 'node:path'
+import { format, parseArgs } from 'node:util'
+import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { loadCase } from '../tests/fixtures/turn-memory/replay.mjs'
 import { collectTranscripts } from '../src/transcripts.ts'
@@ -14,12 +15,93 @@ import { DreamEngine, MemoryStore, evidenceBudget } from '../src/core/index.ts'
 import { redactSecrets } from '../src/core/security.ts'
 import { resolveConfig } from '../src/codex/config.ts'
 import { createGenerator } from '../src/codex/model.ts'
+import { evaluationResults, runAnchor } from './turn-memory-report.mjs'
+import { buildReportIndex, reportRoot } from './build-turn-memory-report.mjs'
 
 const cases = ['01-orders', '02-museum', '03-metrics', '04-subtitles', '05-coldchain']
-const help = `npm run test:turn-memory -- [--case ID] [--live] [--no-extract-thinking] [--env-file PATH]
+const help = `npm run test:turn-memory -- [--case ID] [--live] [--env-file PATH]
+  [--reasoning-effort off|low|high|max] [--extract-reasoning-effort off|low|high|max]
+  [--grade-reasoning-effort off|low|high|max] [--no-extract-thinking]
 默认离线检查全部五组。--live 使用 DREAMING_BASE_URL、DREAMING_MODEL、DREAMING_API_KEY。
---no-extract-thinking 在实测的 turn 提取和补读后复查请求中发送 thinking.type=disabled。
-可选 DREAMING_TOKEN_LIMIT_FIELD（默认 max_tokens）。每次运行输出独立 JSON 报告。`
+--reasoning-effort 控制提取、补读后提取、合并和复核；不传时沿用服务端默认。
+--extract-reasoning-effort 仅覆盖提取及补读后提取。off 在 API 中对应 none。
+--grade-reasoning-effort 单独控制评分，默认 off，不随被测强度变化。
+--no-extract-thinking 等价于 --extract-reasoning-effort off。
+可选 DREAMING_TOKEN_LIMIT_FIELD（默认 max_tokens）。结果保存到项目 tmp/turn-memory-tests/，结束后自动更新共用 report.html。`
+
+let logFile
+function log(...args) {
+  const line = redactSecrets(format(...args))
+  console.log(line)
+  if (logFile) appendFileSync(logFile, line + '\n', { mode: 0o600 })
+}
+function logError(...args) {
+  const line = redactSecrets(format(...args))
+  console.error(line)
+  if (logFile) appendFileSync(logFile, line + '\n', { mode: 0o600 })
+}
+
+async function saveReport(directory, report) {
+  const summary = report.summary
+  const cell = value => String(value ?? '—').replaceAll('|', '\\|').replace(/[\r\n]+/g, ' ')
+  const seconds = ms => ((ms ?? 0) / 1000).toFixed(2)
+  const localTime = value => new Date(value).toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai', hour12: false }) + ' +08:00'
+  const usage = summary.usage
+  const tokens = (group, field) => `${group[field]}${group.missing[field] ? `（${group.missing[field]} 次未知）` : ''}`
+  const lines = [
+    '# 记忆复盘测试结果', '',
+    `- 模式：${report.mode === 'live' ? '实测' : '离线（不评估召回率，不消耗 API token）'}`,
+    `- 模型：${cell(report.model)}`,
+    `- 推理强度：整体 ${cell(report.reasoning?.effort)} / 提取 ${cell(report.reasoning?.extractEffort)} / 评分 ${cell(report.reasoning?.gradeEffort)}`,
+    `- 开始：${localTime(report.startedAt)}；结束：${report.finishedAt ? localTime(report.finishedAt) : '尚未结束'}`,
+    `- 计划案例：${report.requestedCases.join(', ')}`,
+    `- 总耗时：${seconds(summary.elapsedMs)} 秒；复盘：${seconds(summary.consolidationMs)} 秒；评分：${seconds(summary.gradingMs)} 秒`, '',
+    '| 案例 | 状态 | 命中 / 目标 | 误学 | 总耗时（秒） | 已知 token |',
+    '| --- | --- | --- | --- | --- | --- |',
+    ...report.cases.map(row => `| ${cell(row.id)} | ${row.error ? '失败：' + cell(row.error) : row.grade ? '已评分' : row.run ? '离线通过' : '处理中'} | ${row.grade ? `${row.hits} / ${row.expected}` : '—'} | ${row.grade?.violations.length ?? '—'} | ${seconds(row.elapsedMs)} | ${report.mode === 'live' && row.summary ? tokens(row.summary.usage.total, 'totalTokens') : '—'} |`), '',
+  ]
+  if (report.mode === 'live') {
+    const scored = report.cases.filter(row => row.grade)
+    const hits = scored.reduce((n, row) => n + row.hits, 0), expected = scored.reduce((n, row) => n + row.expected, 0)
+    lines.push(`已评分 ${scored.length}/${report.requestedCases.length} 组；证据充分的命中：${hits}/${expected}${expected ? `（${(100 * hits / expected).toFixed(2)}%）` : ''}。失败组不计入命中率。`, '',
+      '| 范围 | 输入 token | 输出 token | 总 token | 推理 token（输出子集） | 缓存 token（输入子集） | 调用 / 失败 |',
+      '| --- | --- | --- | --- | --- | --- | --- |')
+    for (const [name, group] of [['整轮', usage.total], ['复盘', usage.consolidation], ['评分', usage.grading]]) {
+      lines.push(`| ${name} | ${tokens(group, 'promptTokens')} | ${tokens(group, 'completionTokens')} | ${tokens(group, 'totalTokens')} | ${tokens(group, 'reasoningTokens')} | ${tokens(group, 'cachedTokens')} | ${group.calls} / ${group.failedCalls} |`)
+    }
+    lines.push('', '仅累计已知用量，包含失败调用已返回的消耗；未知项不等于零消耗。')
+    for (const row of scored) {
+      lines.push('', `### ${row.id} 逐条评分`, '')
+      for (const result of evaluationResults(row)) {
+        lines.push(`- ${result.label} · ${cell(result.id)} · ${cell(result.expected)}。${cell(result.reason)}`)
+      }
+    }
+  }
+  lines.push('', `打开[本轮报告](../report.html${runAnchor(report.runId)})。`, '')
+  const files = [['report.json', JSON.stringify(report, null, 2) + '\n'], ['summary.md', lines.join('\n')]]
+  for (const [name, contents] of files) {
+    await writeFile(join(directory, name + '.tmp'), contents, { mode: 0o600 })
+    await rename(join(directory, name + '.tmp'), join(directory, name))
+  }
+}
+
+export function parseTestOptions(args = process.argv.slice(2)) {
+  const { values } = parseArgs({ args, options: { live: { type: 'boolean' }, case: { type: 'string' },
+    'env-file': { type: 'string' }, 'no-extract-thinking': { type: 'boolean', default: false },
+    'reasoning-effort': { type: 'string' }, 'extract-reasoning-effort': { type: 'string' },
+    'grade-reasoning-effort': { type: 'string' }, help: { type: 'boolean', short: 'h' } } })
+  function level(key) {
+    const value = values[key]
+    if (value === undefined) return undefined
+    if (!['off', 'low', 'high', 'max'].includes(value)) throw new Error(`--${key} 可选 off|low|high|max`)
+    return value === 'off' ? 'none' : value
+  }
+  const effort = level('reasoning-effort'), explicitExtract = level('extract-reasoning-effort')
+  const gradeEffort = level('grade-reasoning-effort') ?? 'none'
+  if (values['no-extract-thinking'] && explicitExtract !== undefined && explicitExtract !== 'none') throw new Error('--no-extract-thinking 与 --extract-reasoning-effort 冲突')
+  if (!values.help && !values.live && (values['no-extract-thinking'] || ['reasoning-effort', 'extract-reasoning-effort', 'grade-reasoning-effort'].some(key => values[key] !== undefined))) throw new Error('推理强度参数需要与 --live 一起使用')
+  return { values, reasoning: { effort, extractEffort: values['no-extract-thinking'] ? 'none' : explicitExtract ?? effort, gradeEffort } }
+}
 
 // Scripted responses exercise the production read, merge, review and publication flow.
 // They see only the normal model payload. They do not estimate semantic recall.
@@ -96,7 +178,7 @@ async function grade(golden, facts, generate, signal) {
 }
 
 function trace(id, event, detail) {
-  console.log(`[${id}] ${event}`, JSON.stringify(detail))
+  log(`[${id}] ${event}`, JSON.stringify(detail))
 }
 
 function diagnostic(error) {
@@ -109,9 +191,57 @@ function diagnostic(error) {
   return { kind: cause instanceof SyntaxError ? 'json' : cause.name, message: redactSecrets(cause.message ?? String(cause)) }
 }
 
-async function runCase(row, directory, cfg, modelGenerate, live, disableExtractThinking) {
+/** Known API usage only: cached input and reasoning output are subsets, never extra tokens. */
+export function summarizeRun(rows, elapsedMs) {
+  const fields = ['promptTokens', 'completionTokens', 'totalTokens', 'cachedTokens', 'reasoningTokens']
+  const count = n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : undefined
+  function sum(calls) {
+    const total = { calls: calls.length, failedCalls: 0, unknownCalls: 0,
+      ...Object.fromEntries(fields.map(key => [key, 0])), missing: Object.fromEntries(fields.map(key => [key, 0])) }
+    for (const call of calls) {
+      if (call.error) total.failedCalls++
+      const usage = Object.fromEntries(fields.map(key => [key, count(call.api?.[key])]))
+      usage.totalTokens ??= usage.promptTokens !== undefined && usage.completionTokens !== undefined
+        ? count(usage.promptTokens + usage.completionTokens) : undefined
+      if (usage.totalTokens === undefined) total.unknownCalls++
+      for (const key of fields) {
+        if (usage[key] === undefined) total.missing[key]++
+        else total[key] += usage[key]
+      }
+    }
+    return total
+  }
+  const calls = rows.flatMap(row => row.calls ?? [])
+  return { elapsedMs, consolidationMs: rows.reduce((n, row) => n + (row.extractionMs ?? 0), 0),
+    gradingMs: rows.reduce((n, row) => n + (row.gradingMs ?? 0), 0),
+    usage: { total: sum(calls), consolidation: sum(calls.filter(call => call.stage !== 'grade')), grading: sum(calls.filter(call => call.stage === 'grade')) } }
+}
+
+function printSummary(label, summary, live) {
+  log(`${label} · 总耗时 ${(summary.elapsedMs / 1000).toFixed(2)} 秒；复盘 ${(summary.consolidationMs / 1000).toFixed(2)} 秒；评分 ${(summary.gradingMs / 1000).toFixed(2)} 秒`)
+  if (!live) { log('离线模式：未调用模型 API，不产生 API token 用量。'); return }
+  for (const [name, usage] of [['本轮合计', summary.usage.total], ['复盘', summary.usage.consolidation], ['评分', summary.usage.grading]]) {
+    const tokens = key => `${usage[key]}${usage.missing[key] ? `（${usage.missing[key]} 次未返回该项）` : ''}`
+    log(`${name} · 已知 token ${tokens('totalTokens')}；输入 ${tokens('promptTokens')}；输出 ${tokens('completionTokens')}；其中推理 ${tokens('reasoningTokens')}、缓存输入 ${tokens('cachedTokens')}；调用 ${usage.calls} 次，失败 ${usage.failedCalls} 次`)
+  }
+}
+
+export async function runCase(row, directory, cfg, modelGenerate, live, reasoning) {
+  const start = performance.now()
+  row.startedAt = new Date().toISOString()
+  try { await executeCase(row, directory, cfg, modelGenerate, live, reasoning) }
+  finally {
+    row.finishedAt = new Date().toISOString()
+    row.elapsedMs = Math.round(performance.now() - start)
+    row.summary = summarizeRun([row], row.elapsedMs)
+  }
+}
+
+async function executeCase(row, directory, cfg, modelGenerate, live, reasoning) {
   row.calls = []
   row.stages = []
+  const apiKey = live && cfg.model?.backend === 'api' ? process.env[cfg.model.apiKeyEnv] : undefined
+  const redact = text => redactSecrets(apiKey ? text.replaceAll(apiKey, '[REDACTED]') : text)
   const stageLog = step => {
     row.stages.push(step)
     trace(row.id, 'stage', step)
@@ -122,36 +252,50 @@ async function runCase(row, directory, cfg, modelGenerate, live, disableExtractT
     const stage = focus ? (input.reads.length ? 'reextract' : 'extract')
       : input.proposal ? 'review' : input.golden ? 'grade' : 'merge'
     const call = { id: row.calls.length + 1, stage, ...(focus && { session: focus.session, turn: focus.turn }) }
-    const disableThinking = Boolean(focus && disableExtractThinking)
-    if (live) call.requestedThinking = disableThinking ? 'disabled' : 'provider-default'
+    const reasoningEffort = live ? (stage === 'grade' ? reasoning.gradeEffort : focus ? reasoning.extractEffort : reasoning.effort) : undefined
+    if (live) {
+      call.requestedReasoningEffort = reasoningEffort ?? 'provider-default'
+      call.requestedThinking = reasoningEffort === undefined ? 'provider-default' : reasoningEffort === 'none' ? 'disabled' : 'enabled'
+    }
+    call.timeoutSeconds = cfg.runTimeoutSeconds
     row.calls.push(call)
     trace(row.id, 'model.request', { ...call, inputChars: payload.length })
+    call.input = { system: redact(system), payload: redact(payload) }
     const start = performance.now()
+    const deadline = AbortSignal.timeout(cfg.runTimeoutSeconds * 1000)
+    const control = signal ? AbortSignal.any([signal, deadline]) : deadline
     try {
-      const response = await modelGenerate(system, payload, signal, {
-        disableThinking, onResponse: stats => { call.api = stats },
+      const response = await modelGenerate(system, payload, control, {
+        reasoningEffort, onResponse: stats => { call.api = stats },
+        onModelOutput: ({ text, reasoning }) => {
+          if (typeof text === 'string') call.output = redact(text)
+          if (reasoning?.trim()) call.reasoning = redact(reasoning)
+        },
       })
+      control.throwIfAborted()
       call.elapsedMs = Math.round(performance.now() - start)
       call.outputChars = response.length
-      call.preview = redactSecrets(response).slice(0, 2000)
-      trace(row.id, 'model.response', call)
+      call.output ??= redact(response)
+      call.preview = call.output.slice(0, 2000)
+      trace(row.id, 'model.response', callLog(call))
       return response
     } catch (error) {
       call.elapsedMs = Math.round(performance.now() - start)
       call.error = diagnostic(error)
-      trace(row.id, signal?.aborted ? 'model.cancelled' : 'model.error', call)
+      trace(row.id, control.aborted ? 'model.cancelled' : 'model.error', callLog(call))
       throw error
     }
   }
   trace(row.id, 'start', { mode: live ? 'live' : 'offline', model: cfg.model?.name,
-    ...(live && { disableExtractThinking, maxOutputTokens: cfg.maxOutputTokens }) })
+    ...(live && { reasoning, maxOutputTokens: cfg.maxOutputTokens }) })
   const { projectRoot, query, attachmentStore } = await loadCase(row.id)
   const golden = JSON.parse(await readFile(join(projectRoot, 'golden-memory.json'), 'utf8'))
+  row.project = golden.project
   row.expected = golden.memories.length
   const store = new MemoryStore(join(directory, row.id), row.id)
   const { maxFacts, maxFactsPerRun, maxFactChars, maxProposalChars, maxInputChars, verify } = cfg
   const limits = { maxFacts, maxFactsPerRun, maxFactChars, maxProposalChars, maxInputChars, verify }
-  const signal = AbortSignal.timeout(cfg.runTimeoutSeconds * 1000)
+  const signal = new AbortController().signal
   const state = await store.read()
   const { batches, deferred } = await collectTranscripts(query, {
     projectRoot, cursors: state.cursors, maxSessions: cfg.maxSessionsPerRun, maxEvents: cfg.maxEventsPerRun,
@@ -166,15 +310,21 @@ async function runCase(row, directory, cfg, modelGenerate, live, disableExtractT
   trace(row.id, 'references.checked', { memories: row.expected })
   const engine = new DreamEngine(store, limits, generate)
   const before = performance.now()
-  row.run = await engine.run(batches, signal, stage => stageLog({ stage }),
-    fresh => extractTurns(batches, fresh, limits, generate, read, signal, stageLog))
-  row.extractionMs = Math.round(performance.now() - before)
+  try {
+    row.run = await engine.run(batches, signal, stage => stageLog({ stage }),
+      fresh => extractTurns(batches, fresh, limits, generate, read, signal, stageLog))
+  } finally { row.extractionMs = Math.round(performance.now() - before) }
   const saved = await store.read()
   for (const b of batches) assert.equal(saved.cursors[b.sessionId], b.throughSeq)
   row.facts = saved.facts
   trace(row.id, 'saved', { ...row.run, extractionMs: row.extractionMs })
   if (live) {
-    row.grade = await grade(golden, row.facts, generate, AbortSignal.timeout(cfg.runTimeoutSeconds * 1000))
+    row.targets = golden.memories.map(memory => ({ id: memory.id, content: memory.content }))
+    row.forbidden = golden.mustNotLearn
+    const gradingStart = performance.now()
+    try { row.grade = await grade(golden, row.facts, generate, signal) }
+    finally { row.gradingMs = Math.round(performance.now() - gradingStart) }
+    for (const item of [...row.grade.targets, ...row.grade.violations]) item.reason = redact(item.reason)
     row.hits = row.grade.targets.filter(t => t.status === 'hit').length
   } else {
     const target = golden.memories.find(m => m.evidence.some(e => e.file?.endsWith('.md')))
@@ -187,13 +337,12 @@ async function runCase(row, directory, cfg, modelGenerate, live, disableExtractT
   }
 }
 
+function callLog({ input, output, reasoning, ...metadata }) { return metadata }
+
 async function main() {
-  const { values } = parseArgs({ options: { live: { type: 'boolean' }, case: { type: 'string' },
-    'env-file': { type: 'string' }, 'no-extract-thinking': { type: 'boolean', default: false },
-    help: { type: 'boolean', short: 'h' } } })
-  if (values.help) return console.log(help)
+  const { values, reasoning } = parseTestOptions()
+  if (values.help) return log(help)
   const disableExtractThinking = values['no-extract-thinking']
-  if (disableExtractThinking && !values.live) throw new Error('--no-extract-thinking 需要与 --live 一起使用')
   if (values.case && !cases.includes(values.case)) throw new Error('可选案例：' + cases.join(', '))
   let model
   if (values.live) {
@@ -206,35 +355,60 @@ async function main() {
   }
   const cfg = await resolveConfig({ model, maxOutputTokens: values.live ? 12000 : undefined })
   const generate = values.live ? createGenerator(cfg) : scripted
-  const dir = await mkdtemp(join(tmpdir(), 'turn-memory-test-'))
+  await mkdir(reportRoot, { recursive: true, mode: 0o700 })
+  const timestamp = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date()).replace(' ', 'T').replaceAll(':', '-')
+  const label = value => value === 'none' ? 'off' : value ?? 'default'
+  const variant = values.live ? `live-${label(reasoning.effort)}-extract-${label(reasoning.extractEffort)}-grade-${label(reasoning.gradeEffort)}` : 'offline'
+  const dir = await mkdtemp(join(reportRoot, `${timestamp}-${variant}-`))
+  logFile = join(dir, 'run.log')
   const file = join(dir, 'report.json')
-  const report = { mode: values.live ? 'live' : 'offline', model: model?.name,
-    ...(values.live && { disableExtractThinking, maxOutputTokens: cfg.maxOutputTokens }), cases: [] }
-  console.log('报告：', file)
+  const start = performance.now()
+  const report = { runId: basename(dir), outputDirectory: dir, requestedCases: values.case ? [values.case] : cases, startedAt: new Date().toISOString(), mode: values.live ? 'live' : 'offline', model: model?.name,
+    ...(values.live && { disableExtractThinking, reasoning: {
+      effort: reasoning.effort ?? 'provider-default', extractEffort: reasoning.extractEffort ?? 'provider-default', gradeEffort: reasoning.gradeEffort,
+    }, maxOutputTokens: cfg.maxOutputTokens, callTimeoutSeconds: cfg.runTimeoutSeconds }), cases: [] }
+  log('报告：', file)
+  log('摘要：', join(dir, 'summary.md'))
+  log('日志：', logFile)
+  report.summary = summarizeRun([], 0)
+  await saveReport(dir, report)
   for (const id of values.case ? [values.case] : cases) {
     const row = { id }
     report.cases.push(row)
     try {
-      await runCase(row, dir, cfg, generate, values.live, disableExtractThinking)
-      console.log(values.live ? `${id}  命中 ${row.hits}/${row.expected}，误学 ${row.grade.violations.length} 条` :
+      await runCase(row, dir, cfg, generate, values.live, reasoning)
+      log(values.live ? `${id}  命中 ${row.hits}/${row.expected}，误学 ${row.grade.violations.length} 条` :
         `${id}  通过：${row.expected} 条参考答案引文有效，Markdown 补读及记忆写入成功`)
+      for (const result of evaluationResults(row)) {
+        const reason = result.reason.replace(/\s+/g, ' ').trim()
+        log(`[${id}] ${result.label} · ${result.id} · ${result.expected} · ${reason}`)
+      }
     } catch (error) {
       row.error = redactSecrets(error.message)
       const failed = row.stages?.find(step => step.stage === 'failed')?.target
       const call = failed && row.calls.findLast(call => call.session === failed.session && call.turn === failed.turn)
       row.diagnostic = { ...(call && { callId: call.id, stage: call.stage }), ...failed, ...diagnostic(error) }
       trace(id, 'case.failed', row.diagnostic)
-      console.error(id, row.error)
+      logError(id, row.error)
       process.exitCode = 1
     }
-    await writeFile(file, JSON.stringify(report, null, 2) + '\n', 'utf8')
+    printSummary(id, row.summary, values.live)
+    report.summary = summarizeRun(report.cases, Math.round(performance.now() - start))
+    await saveReport(dir, report)
   }
   if (values.live) {
     const scored = report.cases.filter(c => c.grade)
     const hits = scored.reduce((n,c) => n + c.hits, 0)
     const expected = scored.reduce((n,c) => n + c.expected, 0)
-    console.log(scored.length ? `已评分 ${scored.length}/${report.cases.length} 组，证据充分的命中 ${hits}/${expected}`
+    const weak = scored.flatMap(row => row.grade.targets).filter(target => target.status === 'weak').length
+    const violations = scored.reduce((n, row) => n + row.grade.violations.length, 0)
+    log(scored.length ? `已评分 ${scored.length}/${report.cases.length} 组 · 命中 ${hits}/${expected} · 证据不足 ${weak} · 未命中 ${expected - hits - weak} · 误学 ${violations}`
       : `已评分 0/${report.cases.length} 组，本次没有可用评分。`)
   }
+  report.finishedAt = new Date().toISOString()
+  report.summary = summarizeRun(report.cases, Math.round(performance.now() - start))
+  await saveReport(dir, report)
+  printSummary('整轮测试', report.summary, values.live)
+  log('网页：', await buildReportIndex())
 }
-main().catch(error => { console.error(error.message); process.exitCode = 1 })
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(error => { logError(error.message); process.exitCode = 1 })

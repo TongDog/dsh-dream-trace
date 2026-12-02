@@ -30,6 +30,8 @@ declare module '@deepseek-ai/dsh-llm' {
  */
 export async function generateInSession(ctx: Context, config: DreamingConfig, projectRoot: string, system: string, payload: string, signal: AbortSignal, images: ImageBlock[] = [], onResponse?: (usage: ResponseUsage) => void): Promise<string> {
   signal.throwIfAborted()
+  // Each isolated response gets its own deadline; batches and concurrent workers do not share it.
+  signal = AbortSignal.any([signal, AbortSignal.timeout(config.runTimeoutSeconds * 1000)])
   const handle = await ctx.agents.create({
     sessionId: SessionId(`dreaming-worker-${randomUUID()}`),
     meta: { cwd: projectRoot, origin: 'subagent', agentPreset: 'dreaming-worker' },

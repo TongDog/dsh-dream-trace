@@ -98,4 +98,9 @@ export interface ResponseUsage {
   promptTokens?: number; completionTokens?: number; totalTokens?: number
   reasoningTokens?: number; cachedTokens?: number; finishReason?: string
 }
-export interface GenerateOptions { disableThinking?: boolean; onResponse?: (usage: ResponseUsage) => void }
+export interface GenerateOptions {
+  disableThinking?: boolean
+  reasoningEffort?: 'none' | 'low' | 'high' | 'max'
+  onResponse?: (usage: ResponseUsage) => void
+  onModelOutput?: (output: { text?: string; reasoning?: string }) => void
+}
