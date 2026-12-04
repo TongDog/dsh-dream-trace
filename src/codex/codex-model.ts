@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Generate } from '../core/types.ts'
+import type { Generate, ResponseUsage } from '../core/types.ts'
 import type { CodexConfig } from './config.ts'
 
 type CodexModel = Extract<NonNullable<CodexConfig['model']>, { backend: 'codex' }>
@@ -14,7 +14,7 @@ const disabledFeatures = ['hooks', 'plugins', 'remote_plugin', 'apps', 'shell_to
   'code_mode', 'code_mode_host', 'browser_use', 'computer_use', 'image_generation', 'view_image', 'memories', 'skill_search', 'sleep_tool', 'goals']
 
 export function createCodexGenerator(config: CodexConfig, model: CodexModel): Generate {
-  return async (system, payload, signal) => {
+  return async (system, payload, signal, options) => {
     if (process.env.DREAM_TRACE_CODEX_WORKER === '1') throw new Error('Recursive Codex memory worker is not allowed')
     const control = AbortSignal.any([AbortSignal.timeout(config.runTimeoutSeconds * 1000), ...(signal ? [signal] : [])])
     control.throwIfAborted()
@@ -39,7 +39,7 @@ export function createCodexGenerator(config: CodexConfig, model: CodexModel): Ge
       const env: NodeJS.ProcessEnv = { ...process.env, DREAM_TRACE_CODEX_WORKER: '1' }
       // Use the saved Codex login, not an unrelated API key inherited by the parent.
       for (const key of ['DREAM_TRACE_API_KEY', 'DREAM_TRACE_CONFIG', 'CODEX_API_KEY', 'OPENAI_API_KEY']) delete env[key]
-      await execute(model.command, args, directory, env, payload, control)
+      await execute(model.command, args, directory, env, payload, control, options?.onResponse)
       control.throwIfAborted()
       if ((await stat(output)).size > transportLimit) throw new Error('Codex response exceeds the 2 MiB transport limit')
       let result: unknown
@@ -54,7 +54,7 @@ export function createCodexGenerator(config: CodexConfig, model: CodexModel): Ge
 }
 
 /** No shell interpolation; cancellation kills the worker group before temporary files disappear. */
-async function execute(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, input: string, signal: AbortSignal): Promise<void> {
+async function execute(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, input: string, signal: AbortSignal, onResponse?: (usage: ResponseUsage) => void): Promise<void> {
   signal.throwIfAborted()
   await new Promise<void>((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] })
@@ -91,7 +91,10 @@ async function execute(command: string, args: string[], cwd: string, env: NodeJS
         try { event = JSON.parse(line) }
         catch { fail(new Error('Codex emitted an invalid JSON event')); return }
         if (event.type === 'turn.started') started = true
-        else if (event.type === 'turn.completed') completed = true
+        else if (event.type === 'turn.completed') {
+          completed = true
+          onResponse?.({ promptTokens: event.usage?.input_tokens, completionTokens: event.usage?.output_tokens, cachedTokens: event.usage?.cached_input_tokens })
+        }
         else if (event.type === 'turn.failed') fail(new Error('Codex generation failed; check login, model access and usage limits'))
         // CLI startup warnings use item.error; reconnect notices use top-level error.
         // Neither is a successful result: still require exit 0 and turn.completed.

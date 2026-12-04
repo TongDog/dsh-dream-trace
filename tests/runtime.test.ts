@@ -60,9 +60,17 @@ class ScriptedAdapter extends LlmAdapter {
     assert.equal(request.tools?.length ?? 0, 0, 'memory workers must not receive executable tools')
     const candidate = request.messages.filter(message => message.role === 'user').flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).find(text => text.startsWith('{"'))
     assert.ok(candidate, 'the worker request must carry a logged JSON payload')
-    const payload = payloadSchema.parse(JSON.parse(candidate))
+    const parsed = JSON.parse(candidate)
+    if (parsed.turns) {
+      const events = parsed.turns.flatMap((turn: { events: unknown[] }) => turn.events)
+      const user = events.find((event: { text: string }) => event.text.includes(instruction))
+      assert.ok(user)
+      yield* textResponse(JSON.stringify({ candidates: [{ category: 'procedure', content: memoryContent, evidence: [{ ref: user.ref, quote: instruction }] }], readRequests: [] }))
+      return
+    }
+    const payload = payloadSchema.parse(parsed)
     if (payload.proposal !== undefined) {
-      yield* textResponse(JSON.stringify({ approved: true, reason: 'The project user supplied the scoped command.' }))
+      yield* textResponse(JSON.stringify({ decisions: [{ item: 'updates[0]', approved: true, reason: 'The project user supplied the scoped command.' }] }))
       return
     }
     const event = payload.events.find(event => event.kind === 'user' && event.text.includes(instruction))
@@ -143,14 +151,20 @@ test('real DSH sessions produce persistent memories and later logged recall with
     assert.equal(result.created, 1)
     assert.equal(result.updated, 0)
     assert.equal(result.revision, 1)
+    const usage = (await f.ctx.dreaming.snapshot(f.projectRoot)).usage
+    assert.equal(usage.totals.calls, 3)
+    assert.equal(usage.totals.totalTokens, 90)
+    assert.equal(usage.totals.unknownCalls, 0)
+    assert.equal(usage.groups.length, 1)
     const requestsAfterFirstRun = f.adapter.requests.length
     const again = await f.ctx.dreaming.run(f.projectRoot)
     assert.equal(again.unchanged, true)
+    assert.deepEqual((await f.ctx.dreaming.snapshot(f.projectRoot)).usage, usage)
     assert.equal(f.adapter.requests.length, requestsAfterFirstRun, 'processed history and workers must not cause more inference')
 
     const sessions = await f.ctx.sessionQuery.listSessions()
     const workers = sessions.filter(record => record.header.id.startsWith('dreaming-worker-'))
-    assert.equal(workers.length, 2, 'extraction and semantic review each have an auditable session')
+    assert.equal(workers.length, 3, 'candidate extraction, merge and semantic review each have an auditable session')
     for (const record of workers) {
       assert.equal(record.persisted, true)
       assert.equal(record.live, false)
@@ -219,16 +233,24 @@ test('cancelling a live worker leaves memory unpublished and permits a clean ret
     const run = f.ctx.dreaming.run(f.projectRoot, cancellation.signal)
     const rejected = assert.rejects(run)
     await Promise.race([started, run.then(() => { throw new Error('The worker did not start before consolidation completed.') })])
+    const live = f.ctx.dreaming.runLog(f.projectRoot)!
+    assert.deepEqual(live.entries.map(entry => entry.stage), ['collect', 'extract'])
+    assert.equal(live.turns.length, 1)
+    assert.equal(live.turns[0].session, source.id)
+    assert.equal(live.turns[0].turn, source.session.snapshotEvents().find(event => event.type === 'turn/start')!.data.turn)
+    assert.equal(live.turns[0].preview, instruction)
     cancellation.abort(new Error('The user cancelled the memory pass.'))
     await rejected
     const failed = await f.ctx.dreaming.snapshot(f.projectRoot)
     assert.deepEqual(failed.runLog?.map(entry => entry.stage), ['collect', 'extract', 'failed'])
     assert.ok(failed.runLog?.at(-1)?.detail)
+    assert.equal(f.ctx.dreaming.runLog(f.projectRoot)!.entries.at(-1)?.stage, 'cancelled')
     assert.equal(observedAbort, true, 'cancellation must reach the actual provider request')
     f.adapter.responder = undefined
     const retry = await f.ctx.dreaming.run(f.projectRoot)
     assert.equal(retry.revision, 1)
     assert.equal(retry.created, 1)
+    assert.deepEqual(f.ctx.dreaming.runLog(f.projectRoot)!.entries.map(entry => entry.stage), ['collect', 'extract', 'extracted', 'merge', 'review', 'publish', 'done'])
   } finally {
     await f.close()
   }
@@ -342,7 +364,7 @@ test('a completed turn triggers automatic consolidation and records its successf
     assert.equal(status.revision, 1, 'automatic consolidation must publish memory without a manual run')
     assert.equal(status.facts, 1)
     assert.equal(status.lastRun?.error, null)
-    assert.equal(f.adapter.requests.filter(request => String(request.sessionId).startsWith('dreaming-worker-')).length, 2)
+    assert.equal(f.adapter.requests.filter(request => String(request.sessionId).startsWith('dreaming-worker-')).length, 3)
   } finally {
     await f.close()
   }
@@ -358,7 +380,7 @@ test('PTC callers keep their executor while memory workers expose neither tools 
     const result = await f.ctx.dreaming.run(f.projectRoot)
     assert.equal(result.created, 1)
     const workers = f.adapter.requests.filter(request => String(request.sessionId).startsWith('dreaming-worker-'))
-    assert.equal(workers.length, 2)
+    assert.equal(workers.length, 3)
     for (const worker of workers) assert.equal(worker.tools?.length ?? 0, 0)
     await send(source, 'Continue the original conversation.')
     const after = f.adapter.requests.findLast(request => request.sessionId === source.id)
@@ -366,4 +388,151 @@ test('PTC callers keep their executor while memory workers expose neither tools 
   } finally {
     await f.close()
   }
+})
+
+test('selected runs advance only selected cursors and use persisted project settings after restart', { timeout: 30000 }, async () => {
+  const f = await fixture()
+  try {
+    for (const id of ['selected-a', 'selected-b']) {
+      const agent = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+      await send(agent, instruction)
+    }
+    const original = f.ctx.dreaming.config
+    const settings = { ...(await f.ctx.dreaming.snapshot(f.projectRoot)).settings, maxOutputTokens: 1234, turnConcurrency: 1, verify: false }
+    await f.ctx.dreaming.saveSettings(f.projectRoot, settings)
+    await f.plugin.dispose()
+    await f.ctx.plugin(Dreaming, original)
+    assert.deepEqual((await f.ctx.dreaming.snapshot(f.projectRoot)).settings, settings)
+    await assert.rejects(f.ctx.dreaming.run(f.projectRoot, undefined, []))
+    await assert.rejects(f.ctx.dreaming.run(f.projectRoot, undefined, ['unknown']), /not available/)
+    const before = f.adapter.requests.length
+    const result = await f.ctx.dreaming.run(f.projectRoot, undefined, ['selected-b'])
+    assert.equal(result.processedSessions, 1)
+    const log = f.ctx.dreaming.runLog(f.projectRoot)!
+    assert.deepEqual([...new Set(log.turns.map(turn => turn.session))], ['selected-b'])
+    const requests = f.adapter.requests.slice(before)
+    assert.equal(requests.length, 2, 'saved verify=false suppresses the review call')
+    assert.ok(requests.every(request => request.maxTokens === 1234))
+    const { readFile } = await import('node:fs/promises')
+    const snapshot = await f.ctx.dreaming.snapshot(f.projectRoot)
+    const state = JSON.parse(await readFile(join(snapshot.storageDirectory, `revision-${snapshot.revision}.json`), 'utf8'))
+    assert.deepEqual(Object.keys(state.cursors), ['selected-b'])
+    assert.ok((await f.ctx.dreaming.conversations(f.projectRoot)).every(item => !item.id.startsWith('dreaming-worker-')))
+  } finally { await f.close() }
+})
+
+test('one manual selection drains all selected conversations across bounded batches', { timeout: 30000 }, async () => {
+  const f = await fixture({ maxSessionsPerRun: 1, verify: false })
+  try {
+    for (const id of ['multi-a', 'multi-b', 'not-selected']) {
+      const agent = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+      await send(agent, instruction)
+    }
+    const extracted: string[] = []
+    f.adapter.responder = request => {
+      const text = request.messages.filter(message => message.role === 'user').flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).find(text => text.startsWith('{"'))!
+      const payload = JSON.parse(text)
+      if (payload.turns) {
+        extracted.push(payload.turns.find((turn: { background: boolean }) => !turn.background).session)
+        return JSON.stringify({ candidates: [], readRequests: [] })
+      }
+      return JSON.stringify({ updates: [], retire: [] })
+    }
+    const result = await f.ctx.dreaming.run(f.projectRoot, undefined, ['multi-a', 'multi-b'])
+    assert.equal(result.processedSessions, 2)
+    assert.equal(result.deferred, false)
+    assert.deepEqual(extracted, ['multi-a', 'multi-b'])
+    assert.deepEqual([...new Set(f.ctx.dreaming.runLog(f.projectRoot)!.turns.map(turn => turn.session))], ['multi-a', 'multi-b'])
+    const requests = f.adapter.requests.length
+    assert.equal((await f.ctx.dreaming.run(f.projectRoot, undefined, ['multi-a', 'multi-b'])).unchanged, true)
+    assert.equal(f.adapter.requests.length, requests)
+  } finally { await f.close() }
+})
+
+test('manual event-sized batches count sessions once and freeze newly arriving turns', { timeout: 30000 }, async () => {
+  const f = await fixture({ maxEventsPerRun: 2, verify: false })
+  try {
+    const sources: Agent[] = []
+    for (const id of ['event-a', 'event-b']) {
+      const agent = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+      await send(agent, instruction)
+      await send(agent, instruction)
+      sources.push(agent)
+    }
+    let addedTurn = false
+    f.adapter.responder = async request => {
+      if (!String(request.sessionId).startsWith('dreaming-worker-')) return 'Acknowledged.'
+      const text = request.messages.filter(message => message.role === 'user').flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).find(text => text.startsWith('{"'))!
+      const payload = JSON.parse(text)
+      if (payload.turns) {
+        if (!addedTurn) { addedTurn = true; await send(sources[0], instruction) }
+        return JSON.stringify({ candidates: [], readRequests: [] })
+      }
+      return JSON.stringify({ updates: [], retire: [] })
+    }
+    const result = await f.ctx.dreaming.run(f.projectRoot, undefined, ['event-a', 'event-b'])
+    assert.equal(result.processedSessions, 2)
+    assert.equal(result.sessionsRead, 2)
+    assert.equal(result.eventsSelected, 8)
+    assert.equal(result.deferred, false)
+    assert.equal(f.ctx.dreaming.runLog(f.projectRoot)!.turns.length, 4)
+    const later = await f.ctx.dreaming.run(f.projectRoot, undefined, ['event-a', 'event-b'])
+    assert.equal(later.processedSessions, 1)
+    assert.equal(later.eventsSelected, 2, 'a newly arrived turn is left for a future run')
+  } finally { await f.close() }
+})
+
+test('automatic runs retain one-batch budgets instead of draining all conversations', { timeout: 30000 }, async () => {
+  const f = await fixture({ maxSessionsPerRun: 1, verify: false })
+  try {
+    for (const id of ['auto-a', 'auto-b']) {
+      const agent = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+      await send(agent, instruction)
+    }
+    const result = await f.ctx.dreaming.run(f.projectRoot)
+    assert.equal(result.processedSessions, 1)
+    assert.equal(result.deferred, true)
+  } finally { await f.close() }
+})
+
+test('selected batches get a fresh model timeout even when their combined duration exceeds it', { timeout: 15000 }, async () => {
+  const f = await fixture({ maxSessionsPerRun: 1, verify: false })
+  try {
+    for (const id of ['timeout-a', 'timeout-b']) {
+      const agent = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+      await send(agent, instruction)
+    }
+    await f.ctx.dreaming.saveSettings(f.projectRoot, { ...(await f.ctx.dreaming.snapshot(f.projectRoot)).settings, runTimeoutSeconds: 2 })
+    f.adapter.responder = async request => {
+      await delay(1100, undefined, { signal: request.signal })
+      return JSON.stringify({ candidates: [], readRequests: [] })
+    }
+    const result = await f.ctx.dreaming.run(f.projectRoot, undefined, ['timeout-a', 'timeout-b'])
+    assert.equal(result.processedSessions, 2)
+    assert.equal(result.deferred, false)
+    assert.equal(f.ctx.dreaming.runLog(f.projectRoot)!.entries.at(-1)?.stage, 'done')
+  } finally { await f.close() }
+})
+
+test('one slow model call is aborted without publishing and releases workers for retry', { timeout: 15000 }, async () => {
+  const f = await fixture()
+  try {
+    const agent = await f.harness.create(SessionId('timeout-slow'), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+    await send(agent, instruction)
+    await f.ctx.dreaming.saveSettings(f.projectRoot, { ...(await f.ctx.dreaming.snapshot(f.projectRoot)).settings, runTimeoutSeconds: 1 })
+    let observedAbort = false
+    f.adapter.responder = async request => {
+      try { await delay(10000, undefined, { signal: request.signal }) }
+      catch (error) { observedAbort = request.signal?.aborted === true; throw error }
+      return JSON.stringify({ candidates: [], readRequests: [] })
+    }
+    await assert.rejects(f.ctx.dreaming.run(f.projectRoot, undefined, ['timeout-slow']), { name: 'TimeoutError' })
+    assert.equal(observedAbort, true)
+    const status = await f.ctx.dreaming.status(f.projectRoot)
+    assert.equal(status.revision, 0)
+    assert.equal(status.running, false)
+    assert.equal(f.ctx.agents.list().some(worker => worker.id.startsWith('dreaming-worker-')), false)
+    f.adapter.responder = undefined
+    assert.equal((await f.ctx.dreaming.run(f.projectRoot, undefined, ['timeout-slow'])).created, 1)
+  } finally { await f.close() }
 })

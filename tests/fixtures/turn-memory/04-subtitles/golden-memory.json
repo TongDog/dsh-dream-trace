@@ -1,0 +1,109 @@
+{
+  "project": "岸声访谈字幕交付",
+  "sessionId": "golden-04-subtitles",
+  "memories": [
+    {
+      "id": "M01",
+      "category": "procedure",
+      "content": "首次出场使用受访者全名，后续用姓氏加职务。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-04-subtitles",
+          "seq": 1,
+          "quote": "首次出场使用受访者全名，后续用姓氏加职务。",
+          "file": "字幕编辑交接.docx",
+          "section": "说话人"
+        }
+      ]
+    },
+    {
+      "id": "M02",
+      "category": "procedure",
+      "content": "重叠发言保留为两个独立字幕条。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-04-subtitles",
+          "seq": 1,
+          "quote": "重叠发言保留为两个独立字幕条。",
+          "file": "字幕编辑交接.docx",
+          "section": "重叠发言"
+        }
+      ]
+    },
+    {
+      "id": "M03",
+      "category": "fact",
+      "content": "中文每行最多 16 个全角字符，标点也计入。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 4,
+          "sessionId": "golden-04-subtitles",
+          "seq": 13,
+          "quote": "中文每行最多 16 个全角字符，标点也计入。",
+          "file": "字幕验收卡.pdf",
+          "page": 2
+        },
+        {
+          "turn": 5,
+          "sessionId": "golden-04-subtitles",
+          "seq": 17,
+          "quote": "标点占格，第 17 格的逗号也算超长。之后中文验收统一按这张卡。"
+        }
+      ]
+    },
+    {
+      "id": "M04",
+      "category": "procedure",
+      "content": "可辨认且影响理解的环境声用方括号标注。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 2,
+          "sessionId": "golden-04-subtitles",
+          "seq": 5,
+          "quote": "可辨认且影响理解的环境声用方括号标注。",
+          "file": "音效标注.md",
+          "section": "执行约定"
+        }
+      ]
+    },
+    {
+      "id": "M05",
+      "category": "decision",
+      "content": "以后客户版只交 SRT，审校版另外保留时间码批注。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 6,
+          "sessionId": "golden-04-subtitles",
+          "seq": 21,
+          "quote": "以后客户版只交 SRT，审校版另外保留时间码批注。"
+        }
+      ]
+    },
+    {
+      "id": "M06",
+      "category": "decision",
+      "content": "如果片尾表和听写不一致，以客户确认的片尾表为准。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 3,
+          "sessionId": "golden-04-subtitles",
+          "seq": 9,
+          "quote": "如果片尾表和听写不一致，以客户确认的片尾表为准。"
+        }
+      ]
+    }
+  ],
+  "mustNotLearn": [
+    "中文行长统计排除标点",
+    "给每次呼吸加标注",
+    "所有后续访谈都裁成两分钟"
+  ]
+}

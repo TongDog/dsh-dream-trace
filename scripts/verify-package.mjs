@@ -33,7 +33,7 @@ try {
   const manifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'))
   assert.equal(manifest.name, 'dsh-plugin-dreaming')
   assert.equal(manifest.type, 'module')
-  assert.equal(manifest.engines.dsh, '0.2.2-rc.1')
+  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.1 <=0.2.2-rc.5')
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(manifest.exports['.'].default, './lib/index.js')
   assert.equal(manifest.exports['.'].types, './lib/index.d.ts')

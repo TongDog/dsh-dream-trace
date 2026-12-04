@@ -1,6 +1,6 @@
 # DeepSeek Harness compatibility
 
-This standalone bundle, version **0.4.0**, targets **DeepSeek Harness 0.2.2-rc.1** and Node.js **24.9.0 or newer**. The exact prerelease is declared in `engines.dsh` and the DSH peer dependency versions. Compatibility with other DSH releases is not assumed: update the declarations only after running the consumer checks against that release.
+This development build targets DeepSeek Harness 0.2.2-rc.1 through 0.2.2-rc.5 and Node.js 24.9.0 or newer. The package declares the same bounded SemVer range for engines.dsh and the shared DSH peers. Development dependencies pin rc.5.
 
 ## Package and activation
 

@@ -6,11 +6,11 @@ import { z } from 'zod'
 import { CoreError } from './core/types.ts'
 import type { DreamingService } from './index.ts'
 import {
-  dreamingRemoteContribution, factRequest, levelRequest, projectRequest, rollbackRequest, searchRequest, updateCheckRequest, visibilityRequest,
+  runRequest, settingsRequest, type RunRequest, type SettingsRequest, dreamingRemoteContribution, factRequest, levelRequest, projectRequest, rollbackRequest, searchRequest, updateCheckRequest, visibilityRequest,
   type FactRequest, type LevelRequest, type ProjectRequest, type RollbackRequest, type SearchRequest, type UpdateCheckRequest, type VisibilityRequest,
 } from './ui-protocol.ts'
 
-export type DreamingUiOperations = Pick<DreamingService, 'organizeWiki' | 'listProjects' | 'snapshot' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>
+export type DreamingUiOperations = Pick<DreamingService, 'conversations' | 'saveSettings' | 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>
 
 declare module '@deepseek-ai/cordis' {
   interface Context { dreamingUi: DreamingUiBridge }
@@ -44,6 +44,10 @@ export class DreamingUiBridge extends TypertRemoteService {
     return this.scoped(projectRequest, request, signal, input => this.operations.snapshot(input.projectRoot))
   }
 
+  runLog(request: ProjectRequest, signal: AbortSignal) {
+    return this.scoped(projectRequest, request, signal, async input => this.operations.runLog(input.projectRoot))
+  }
+
   status(request: ProjectRequest, signal: AbortSignal) {
     return this.scoped(projectRequest, request, signal, input => this.operations.status(input.projectRoot))
   }
@@ -60,8 +64,16 @@ export class DreamingUiBridge extends TypertRemoteService {
     return this.scoped(projectRequest, request, signal, input => this.operations.organizeWiki(input.projectRoot, signal))
   }
 
-  run(request: ProjectRequest, signal: AbortSignal) {
-    return this.scoped(projectRequest, request, signal, input => this.operations.run(input.projectRoot, signal))
+  conversations(request: ProjectRequest, signal: AbortSignal) {
+    return this.scoped(projectRequest, request, signal, input => this.operations.conversations(input.projectRoot, signal))
+  }
+
+  saveSettings(request: SettingsRequest, signal: AbortSignal) {
+    return this.scoped(settingsRequest, request, signal, input => this.operations.saveSettings(input.projectRoot, input.settings, signal))
+  }
+
+  run(request: RunRequest, signal: AbortSignal) {
+    return this.scoped(runRequest, request, signal, input => this.operations.run(input.projectRoot, signal, input.sessionIds))
   }
 
   setVisibility(request: VisibilityRequest, signal: AbortSignal) {

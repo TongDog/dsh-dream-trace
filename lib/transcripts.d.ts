@@ -1,10 +1,11 @@
 import type { SessionQueryEngine } from '@deepseek-ai/dsh-session-query';
-import type { TranscriptBatch } from './core/types.ts';
+import { type TurnBatch } from './turn-preview.ts';
 /** Query-only dependencies keep collection independent from a live Agent. */
 export type TranscriptQuery = Pick<SessionQueryEngine, 'listSessions' | 'readSession'>;
 /** Limits apply to complete selected turns, never to silently truncated text. */
 export interface TranscriptOptions {
     projectRoot: string;
+    sessionIds?: readonly string[];
     cursors: Readonly<Record<string, number>>;
     maxSessions: number;
     maxChars: number;
@@ -12,7 +13,7 @@ export interface TranscriptOptions {
 }
 /** Accounting describes evidence selection, including intentional scope exclusions. */
 export interface TranscriptCollection {
-    batches: TranscriptBatch[];
+    batches: TurnBatch[];
     sessionsRead: number;
     eventsSelected: number;
     charsSelected: number;
@@ -36,3 +37,8 @@ export declare class TranscriptError extends Error {
  * @throws TranscriptError when a single pending turn cannot fit or a cursor splits a turn.
  */
 export declare function collectTranscripts(query: TranscriptQuery, options: TranscriptOptions, signal?: AbortSignal): Promise<TranscriptCollection>;
+/** Metadata only: never read foreign or worker conversation bodies for the picker. */
+export declare function listProjectSessions(query: TranscriptQuery, projectRoot: string, signal?: AbortSignal): Promise<{
+    id: string;
+    createdAt: string;
+}[]>;

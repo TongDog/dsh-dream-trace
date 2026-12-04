@@ -4,7 +4,7 @@
 
 **Codex support:** [Dream Trace](codex-plugin/README.md) is a standalone Codex plugin using hooks for evidence capture and MCP for recall, consolidation and rollback. It shares the memory core and does not require Harness. Build its standalone archive with `npm run pack:codex`.
 
-An independent project-memory plugin for **DeepSeek Harness 0.2.2-rc.1**, requiring **Node.js >=24.9.0**. Consolidates completed conversations into evidence-linked observations, corrects outdated notes, injects a bounded index into later sessions, and supports rollback. Version **0.4.2** adds live consolidation progress and a timestamped run log to the **Memory** page in the dsh Web sidebar. It is not an official DeepSeek or Anthropic product.
+An independent project-memory plugin for **DeepSeek Harness 0.2.2-rc.1 – 0.2.2-rc.5**, requiring **Node.js >=24.9.0**. Consolidates completed conversations into evidence-linked observations, corrects outdated notes, injects a bounded index into later sessions, and supports rollback. Version **0.4.2** adds live consolidation progress and a timestamped run log to the **Memory** page in the dsh Web sidebar. It is not an official DeepSeek or Anthropic product.
 
 [Install](#install-and-enable) · [Memory page](#memory-page) · [Operations](#operations) · [Architecture](#architecture) · [Configuration](#configuration) · [Development](#development-and-verification)
 
@@ -25,7 +25,7 @@ Alternatively, build and install a tarball from this repository:
 npm ci
 npm run check
 npm pack
-dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.2.tgz
+dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.5.1.tgz
 ```
 
 The bundle starts with an empty allowlist. Create a workspace overlay `dreaming.patch.yml`:
@@ -106,7 +106,9 @@ Writes have two guards: service-level exclusion for `run`, `forget`, and `rollba
 
 ## Processing and storage
 
-The plugin reads original DSH events, removes inherited fork history and injected context, excludes subagent/worker sessions and its own tool output, redacts recognizable credentials, and supplies bounded evidence to a model-only worker. Workers use the production Agent loop, retain replayable inputs and outputs, have no executable tools even under a PTC caller, and use ordinary DSH event types. Exact source quotes are checked before a separate semantic review. Only a successful run atomically publishes both memory and processing cursors.
+The plugin reads original DSH events, removes inherited fork history and injected context, excludes subagent/worker sessions and its own tool output, redacts recognizable credentials, and supplies bounded evidence to a model-only worker. Workers use the production Agent loop, retain replayable inputs and outputs, have no executable tools even under a PTC caller, and use ordinary DSH event types. Exact source quotes are checked before a separate semantic review. The reviewer returns one approval and reason per proposed update or retirement. A complete review atomically publishes the approved changes and advances processing cursors, even when every item is rejected. A missing, repeated or unknown decision identifier leaves the batch available for retry.
+
+DSH assigns each turn to its own extraction worker. Set `turnConcurrency` to 1–16 (default 3) to limit concurrent turns. Workers can use an adjacent reply and the next selected user message to interpret feedback. The first pass receives bounded text previews and attachment metadata and returns candidates plus optional read requests. The host resolves up to four references in one follow-up, then merges cited candidates with existing memories. Empty candidates skip the merge and review. Attachment reads use the immutable DSH copy (up to 16 MiB). UTF-8 text requires no decoder utility. DOCX body paragraphs use the Python 3 standard library. PDF pages use Poppler, scanned pages and images use local Tesseract. Enable `allowImageReview` to send requested images to the configured model for visual descriptions. Missing readers or attachments are reported as unavailable.
 
 Each canonical project has its own directory under `storageDirectory`, identified by a SHA-256 hash of its path. Immutable JSON revisions and a checksummed current pointer support recovery; a cross-process writer lock prevents concurrent overwrites. Sources record session id, event sequence, original quote, source kind and observation time. At `agent/pre-step`, the service reads the latest snapshot and contributes a bounded index through `systemPrompt.context`. The logged index prioritizes short supported conclusions for L1 (explicitly shared defaults), L2 (project settings/preferences) and L3 (critical lessons). L4 shows titles, L5 is retrieved on demand. Existing records default to L4. The Memory page lets you filter and change levels. All enabled projects can recall L1 conclusions, while source quotes remain in the originating project. No secondary Markdown copy or Wiki is maintained in this version.
 
@@ -116,7 +118,7 @@ Forgetting preserves processing cursors; rollback restores the selected revision
 
 ## Configuration
 
-The complete table and examples are in the [Chinese guide](README.zh-CN.md#配置); the authoritative validation lives in `src/config.ts`. Defaults: 10 selected sessions, 2,000 evidence events, 60,000 input-data characters, 12,000 proposal characters, 100 current facts, 1,800 characters per fact, 20 changes per run, a 4,000-character index, 6,000 output tokens per worker and a 180-second run timeout. `maxInputChars` bounds JSON payloads, not tokens or fixed system/context overhead. Budget allocation reserves room for the review proposal. A whole turn that cannot fit fails visibly without dropping text or advancing its cursor.
+The complete table and examples are in the [Chinese guide](README.zh-CN.md#配置); the authoritative validation lives in `src/config.ts`. Defaults: 10 selected sessions, 2,000 evidence events, 60,000 input-data characters, 12,000 proposal characters, 100 current facts, 1,800 characters per fact, 20 changes per run, a 4,000-character index, 6,000 output tokens per worker and a 180-second timeout per model call. `maxInputChars` bounds JSON payloads, not tokens or fixed system/context overhead. Budget allocation reserves room for the review proposal. A whole turn that cannot fit fails visibly without dropping text or advancing its cursor.
 
 Allowlisted roots must exist, be directories and not overlap. Only conversations created inside a root are read; turns crossing outside it are excluded as a whole. Moving a project requires explicit reconfiguration. Tool calls cannot select another project. Full-log query reads still have a cost even when only a new suffix is processed.
 
@@ -135,3 +137,7 @@ node scripts/verify-package.mjs
 Bump `version` in `package.json` (and update `package-lock.json` and install filenames) for every release. The update check compares the public manifest's `version`; without a bump it reports no update.
 
 Tests cover evidence validation, correction, rollback, cancellation, concurrent writers, project isolation, real DSH sessions, durable recall, tool schemas, optional Web Remote access, update-check version comparison and feed failures, and unload cleanup. Scripted adapters exercise the actual DSH loop without online credentials. They establish implementation behavior, not live-model memory quality or browser rendering. See [compatibility requirements](docs/compatibility.md) and the [verification record](docs/verification.md) for the checks actually completed.
+
+Token usage: the “Token usage” tab shows persisted consolidation usage for the selected project or conversation, with totals and pie charts. Counts start when this feature is enabled; historical calls are not backfilled. Shared merge/review calls are counted once at project level. Failed calls retain reported usage, missing usage is marked unknown, and memory rollback does not reset accounting. Codex exposes the same accounting through `dream_status`.
+
+Manual consolidation: click “Start consolidation”, select conversations (or Select all), then confirm. Only selected conversations are processed. Manual selections continue through bounded batches automatically; existing cursors skip processed content. Errors, cancellation or a model call timeout stop subsequent batches while preserving committed batches. Automatic runs still process one batch. The “Run settings” tab saves per-project output token, turn concurrency, input/proposal, session/event, timeout, review and image-review settings for subsequent manual and automatic runs, including after restart. Progress appears in “Consolidation log”.

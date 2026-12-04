@@ -22,10 +22,11 @@ window.__ModuleLoader__.load({
 .dreaming-page button,.dreaming-page input,.dreaming-page select{font:inherit;color:inherit;line-height:1.4}.dreaming-page button{cursor:pointer}.dreaming-page button:disabled{cursor:default;opacity:.5}
 .dreaming-page button:focus-visible,.dreaming-page input:focus-visible,.dreaming-page select:focus-visible,.dreaming-page a:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px}
 .dreaming-button{border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-base);padding:8px 13px;white-space:nowrap;min-height:36px}
-.dreaming-button:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1)}.dreaming-button.primary{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground);border-color:transparent}.dreaming-button.danger{color:var(--dsw-alias-state-error-primary)}
+.dreaming-button:not(.primary):hover:not(:disabled){background:var(--dsw-alias-bg-layer-1)}.dreaming-button.primary{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground);border-color:transparent}
+.dreaming-button.primary:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-brand-primary) 90%,var(--dsw-alias-label-primary-foreground))}.dreaming-button.danger{color:var(--dsw-alias-state-error-primary)}
 .dreaming-field{display:grid;gap:6px}.dreaming-select,.dreaming-search{border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-base);padding:9px 12px;min-width:0;min-height:39px}.dreaming-project{width:min(100%,660px);margin-bottom:20px}
 .dreaming-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 22px}.dreaming-stat{border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:14px 17px;background:var(--dsw-alias-bg-layer-1)}.dreaming-stat strong{display:block;font-size:26px;line-height:1.3;font-weight:600;margin:3px 0}.dreaming-stat span{font-size:12px;color:var(--dsw-alias-label-secondary)}
-.dreaming-tabs{gap:20px;border-bottom:1px solid var(--dsw-alias-border-l1);margin-bottom:18px}.dreaming-tab{border:0;background:transparent;padding:9px 0 12px;color:var(--dsw-alias-label-secondary)!important;border-bottom:2px solid transparent}.dreaming-tab[aria-pressed="true"]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary)!important;font-weight:600}
+.dreaming-tabs{flex-wrap:wrap;gap:20px;border-bottom:1px solid var(--dsw-alias-border-l1);margin-bottom:18px}.dreaming-tab{border:0;background:transparent;padding:9px 0 12px;color:var(--dsw-alias-label-secondary)!important;border-bottom:2px solid transparent}.dreaming-tab[aria-pressed="true"]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary)!important;font-weight:600}
 .dreaming-workspace{display:grid;grid-template-columns:minmax(270px,.85fr) minmax(300px,1.25fr);gap:20px;align-items:start}.dreaming-filters{display:grid;gap:9px;margin-bottom:12px}.dreaming-filters .dreaming-row>*{width:50%}.dreaming-list{display:grid;gap:8px;max-height:65vh;overflow:auto;padding:3px}
 .dreaming-card{text-align:left;display:grid;gap:8px;width:100%;padding:15px;border:1px solid var(--dsw-alias-border-l1);border-radius:11px;background:var(--dsw-alias-bg-base)}.dreaming-card:hover{background:var(--dsw-alias-bg-layer-1)}.dreaming-card[aria-pressed="true"]{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1)}.dreaming-card-title{font-weight:600;overflow-wrap:anywhere}.dreaming-preview{font-size:12px;color:var(--dsw-alias-label-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .dreaming-tags{gap:6px;flex-wrap:wrap}.dreaming-badge{font-size:11px;font-weight:500;border-radius:5px;padding:2px 7px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}.dreaming-badge.supported{color:var(--dsw-alias-state-success-primary)}.dreaming-badge.uncertain{color:var(--dsw-alias-state-warn-primary)}.dreaming-badge.stale{text-decoration:line-through}
@@ -35,6 +36,7 @@ window.__ModuleLoader__.load({
 @media(forced-colors:active){.dreaming-switch{appearance:auto}.dreaming-switch:before{display:none}}
 .dreaming-list-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}.dreaming-list-meta label{display:inline-flex;align-items:center;gap:6px}
 .dreaming-empty{padding:42px 22px;text-align:center;border:1px dashed var(--dsw-alias-border-l2);border-radius:12px;color:var(--dsw-alias-label-secondary)}.dreaming-empty strong{display:block;color:var(--dsw-alias-label-primary);margin-bottom:8px}.dreaming-empty svg{margin-bottom:12px}.dreaming-message{padding:12px 15px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);margin-bottom:14px;overflow-wrap:anywhere}.dreaming-error{color:var(--dsw-alias-state-error-primary)}.dreaming-confirm{margin-top:15px;padding:15px;border:1px solid var(--dsw-alias-state-warn-primary);border-radius:10px}.dreaming-confirm .dreaming-actions{margin-top:12px}.dreaming-history{display:grid;gap:10px}.dreaming-history-row{display:flex;align-items:center;gap:18px;justify-content:space-between;padding:16px 20px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px}.dreaming-history-row strong{font-size:16px}.dreaming-history-row .dreaming-muted{margin-top:3px}.dreaming-caption{margin:14px 0!important}.dreaming-spin{display:inline-block;animation:dreaming-pulse 1.4s ease-in-out infinite}@keyframes dreaming-pulse{50%{opacity:.4}}@media(prefers-reduced-motion:reduce){.dreaming-spin{animation:none}}@media(max-width:900px){.dreaming-page{padding:22px 20px}.dreaming-workspace{grid-template-columns:1fr}.dreaming-list{max-height:380px}.dreaming-stats{gap:8px}.dreaming-stat{padding:12px}.dreaming-top .dreaming-actions{flex-wrap:wrap}}@media(max-width:480px){.dreaming-stats{grid-template-columns:repeat(2,1fr)}.dreaming-page{padding:18px 12px}.dreaming-history-row{align-items:flex-start;flex-wrap:wrap}}
+.dreaming-turns,.dreaming-stage-log{margin:10px 0 20px;padding-inline-start:22px;overflow-wrap:anywhere}.dreaming-turns li,.dreaming-stage-log li{margin:6px 0}.dreaming-stage-log time{font-variant-numeric:tabular-nums}
 .dreaming-version{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
 .dreaming-update{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border-color:var(--dsw-alias-brand-primary)}.dreaming-update>div{min-width:0}.dreaming-update p{margin-top:4px!important}.dreaming-update .dreaming-actions{margin-left:auto}.dreaming-update a{text-decoration:none;display:inline-flex;align-items:center}.dreaming-update-note{overflow-wrap:anywhere;margin-bottom:12px!important}
 `;
@@ -48,6 +50,123 @@ window.__ModuleLoader__.load({
       const [sentence] = fact.content.trim().split(/(?<=[。！？])|(?<=[.!?])\s+|[\r\n]+/u, 1);
       const chars = Array.from(sentence);
       return chars.length <= 160 ? sentence : chars.slice(0, 159).join('').trimEnd() + '…';
+    }
+    function UsageStats({ usage, t }) {
+      const [session, setSession] = useState('');
+      const groups = usage?.groups ?? [];
+      const ids = [...new Set(groups.flatMap(group => group.sessionIds))].sort();
+      const selected = session && ids.includes(session) ? session : '';
+      const rows = selected ? groups.filter(group => group.sessionIds.length === 1 && group.sessionIds[0] === selected) : groups;
+      const fields = ['calls', 'unknownCalls', 'promptTokens', 'completionTokens', 'totalTokens', 'cachedTokens', 'reasoningTokens'];
+      const totals = Object.fromEntries(fields.map(field => [field, rows.reduce((sum, row) => sum + row[field], 0)]));
+      const parts = selected ? [
+        { label: t('usage.promptTokens'), value: totals.promptTokens },
+        { label: t('usage.completionTokens'), value: totals.completionTokens },
+      ] : rows.map(row => ({ label: row.sessionIds.length === 1 ? row.sessionIds[0] : t('usage.shared') + ' · ' + row.sessionIds.join(', '), value: row.totalTokens }));
+      const colors = ['#5b8ff9', '#61bda8', '#f6bd16', '#7262fd', '#e8684a', '#6dc8ec'];
+      const sum = parts.reduce((value, part) => value + part.value, 0);
+      let offset = 0;
+      const segments = parts.map((part, i) => { const start = offset; offset += sum ? part.value / sum * 100 : 0; return `${colors[i % colors.length]} ${start}% ${offset}%`; });
+      return h('section', null,
+        h('label', { className: 'dreaming-field' }, t('usage.scope'),
+          h('select', { className: 'dreaming-select', value: selected, onChange: event => setSession(event.target.value) },
+            h('option', { value: '' }, t('usage.project')), ...ids.map(id => h('option', { key: id, value: id }, id)))),
+        h('p', { className: 'dreaming-muted dreaming-caption' }, t('usage.hint')),
+        h('div', { className: 'dreaming-stats' }, ...fields.map(field => h('div', { className: 'dreaming-stat', key: field }, h('span', null, t('usage.' + field)), h('strong', null, totals[field].toLocaleString())))),
+        !totals.calls && h('p', { className: 'dreaming-empty' }, t('usage.empty')),
+        sum > 0 && h('div', { className: 'dreaming-row', style: { flexWrap: 'wrap', alignItems: 'flex-start' } },
+          h('div', { role: 'img', 'aria-label': t('usage.chart'), style: { width: 180, height: 180, flexShrink: 0, borderRadius: '50%', background: `conic-gradient(${segments.join(',')})` } }),
+          h('ul', { style: { overflowWrap: 'anywhere', flex: 1, minWidth: 200 } }, ...parts.map((part, i) => h('li', { key: i },
+            h('span', { 'aria-hidden': true, style: { display: 'inline-block', width: 10, height: 10, marginRight: 8, background: colors[i % colors.length] } }),
+            `${part.label}: ${part.value.toLocaleString()} (${(part.value / sum * 100).toFixed(1)}%)`)))))
+    }
+    function RunLog({ project, t, call, busy }) {
+      const [log, setLog] = useState(undefined);
+      const [error, setError] = useState('');
+      useEffect(() => {
+        let disposed = false;
+        let timer;
+        async function poll() {
+          let delay = 1000;
+          try {
+            const value = await call('runLog', { projectRoot: project });
+            if (disposed) return;
+            setLog(value);
+            setError('');
+            if (!busy && (!value || ['done', 'failed', 'cancelled'].includes(value.entries.at(-1)?.stage))) delay = 3000;
+          } catch (e) {
+            if (disposed) return;
+            setError(e?.message || String(e));
+            delay = 3000;
+          }
+          timer = setTimeout(poll, delay);
+        }
+        void poll();
+        return () => { disposed = true; clearTimeout(timer); };
+      }, [project, call, busy]);
+      const latest = log?.entries.at(-1);
+      const label = item => `${item.session} · Turn ${item.turn}`;
+      const stepText = item => [t(`stage.${item.stage}`), item.index && `${item.index}/${item.total}`, item.target && label(item.target), ...(item.skippedItems || [])].filter(Boolean).join(' · ');
+      const turnStages = new Map();
+      for (const entry of log?.entries ?? []) if (entry.target) turnStages.set(label(entry.target), entry.stage);
+      return h('section', { className: 'dreaming-run-log', 'aria-label': t('runLog') },
+        error && h('p', { className: 'dreaming-error', role: 'alert' }, error),
+        latest ? h(React.Fragment, null,
+          h('h3', { role: 'status' }, stepText(latest)),
+          h('p', { className: 'dreaming-caption dreaming-muted' }, `${t('reviewTurns')} · ${log.turns.length}`),
+          log.turns.length > 0 && h('ul', { className: 'dreaming-turns' }, log.turns.map(turn => {
+            const stage = turnStages.get(label(turn)) ?? (['failed', 'cancelled'].includes(latest.stage) ? 'cancelled' : 'queued');
+            return h('li', { key: JSON.stringify([turn.session, turn.turn]) },
+              h('strong', null, label(turn)), ' ',
+              h('span', { className: 'dreaming-badge' }, t(`stage.${stage}`)),
+              turn.preview && h('p', { className: 'dreaming-muted' }, turn.preview));
+          })),
+          h('h3', null, t('stageLog')),
+          h('ol', { className: 'dreaming-stage-log' }, log.entries.map((entry, i) => h('li', { key: i },
+            h('time', { dateTime: entry.at }, new Date(entry.at).toLocaleTimeString()), ' · ', stepText(entry)))))
+        : h('p', { className: 'dreaming-muted' }, t(log === undefined ? 'loading' : 'noRunLog')));
+    }
+    function SessionPicker({ project, call, t, onCancel, onStart, disabled }) {
+      const [items, setItems] = useState(null);
+      const [chosen, setChosen] = useState([]);
+      const [error, setError] = useState('');
+      const [retry, setRetry] = useState(0);
+      useEffect(() => {
+        let active = true;
+        setItems(null); setChosen([]); setError('');
+        call('conversations', { projectRoot: project }).then(value => { if (active) setItems(value); }, error => { if (active) setError(error.message || String(error)); });
+        return () => { active = false; };
+      }, [project, call, retry]);
+      return h('section', { className: 'dreaming-message', 'aria-label': t('selectConversations') },
+        h('h2', null, t('selectConversations')),
+        h('p', { className: 'dreaming-muted dreaming-caption' }, t('selectionHint')),
+        error && h('div', { role: 'alert' }, error, h('button', { type: 'button', className: 'dreaming-button', onClick: () => setRetry(value => value + 1) }, t('refresh'))),
+        !items && !error && h('p', { role: 'status' }, t('loading')),
+        items && h(React.Fragment, null,
+          h('div', { className: 'dreaming-actions' },
+            h('button', { type: 'button', className: 'dreaming-button', disabled: disabled || !items.length, onClick: () => setChosen(items.map(item => item.id)) }, t('selectAll')),
+            h('button', { type: 'button', className: 'dreaming-button', disabled: disabled || !chosen.length, onClick: () => setChosen([]) }, t('clearSelection')),
+            h('span', { role: 'status' }, `${t('selectedCount')}: ${chosen.length} / ${items.length}`)),
+          !items.length && h('p', { className: 'dreaming-empty' }, t('noConversations')),
+          h('div', { className: 'dreaming-list', style: { marginTop: 12 } }, ...items.map(item => h('label', { key: item.id, className: 'dreaming-card' },
+            h('span', null, h('input', { type: 'checkbox', disabled, checked: chosen.includes(item.id), onChange: event => setChosen(previous => event.target.checked ? [...previous, item.id] : previous.filter(id => id !== item.id)) }), ' ', item.id),
+            h('span', { className: 'dreaming-small dreaming-muted' }, new Date(item.createdAt).toLocaleString()))))),
+        h('div', { className: 'dreaming-actions', style: { marginTop: 16 } },
+          h('button', { type: 'button', className: 'dreaming-button', onClick: onCancel }, t('cancel')),
+          h('button', { type: 'button', className: 'dreaming-button primary', disabled: disabled || !chosen.length, onClick: () => onStart(chosen) }, t('confirmRun'))));
+    }
+    function RunSettings({ settings, t, disabled, onSave }) {
+      const [draft, setDraft] = useState(settings);
+      useEffect(() => { setDraft(settings); }, [JSON.stringify(settings)]);
+      const fields = [['maxOutputTokens', 256, 64000], ['turnConcurrency', 1, 16], ['maxInputChars', 4000, 1000000], ['maxProposalChars', 500, 200000], ['maxSessionsPerRun', 1, 1000], ['maxEventsPerRun', 1, 100000], ['runTimeoutSeconds', 1, 3600]];
+      return h('form', { onSubmit: event => { event.preventDefault(); onSave(draft); } },
+        h('p', { className: 'dreaming-muted dreaming-caption' }, t('settingsHint')),
+        h('div', { className: 'dreaming-stats' }, ...fields.map(([key, min, max]) => h('label', { key, className: 'dreaming-field' },
+          t('setting.' + key),
+          h('input', { type: 'number', className: 'dreaming-search', required: true, min, max, step: 1, disabled, value: draft[key], onChange: event => setDraft(previous => ({ ...previous, [key]: event.target.value === '' ? '' : Number(event.target.value) })) }),
+          h('span', { className: 'dreaming-small dreaming-muted' }, `${min}–${max}`)))),
+        ...['verify', 'allowImageReview'].map(key => h('label', { key, className: 'dreaming-access' }, t('setting.' + key), h('input', { type: 'checkbox', disabled, checked: draft[key], onChange: event => setDraft(previous => ({ ...previous, [key]: event.target.checked })) }))),
+        h('button', { type: 'submit', className: 'dreaming-button primary', disabled }, t('saveSettings')));
     }
     function Page({ t, api }) {
       const [projects, setProjects] = useState(null);
@@ -66,6 +185,7 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('');
       const [notice, setNotice] = useState(null);
       const [confirmation, setConfirmation] = useState(null);
+      const [choosingSessions, setChoosingSessions] = useState(false);
       const [update, setUpdate] = useState(null);
       const [updateBusy, setUpdateBusy] = useState(false);
       const [updateDismissed, setUpdateDismissed] = useState(false);
@@ -99,10 +219,10 @@ window.__ModuleLoader__.load({
           if (alive.current) setUpdateBusy(false);
         }
       }, [call]);
-      const load = useCallback(async (root, clearError = true) => {
+      const load = useCallback(async (root, { background = false, clearError = !background } = {}) => {
         if (!root) return;
         const requestVersion = ++version.current;
-        setLoading(true);
+        setLoading(!background);
         if (clearError) setError('');
         try {
           const value = await call('snapshot', { projectRoot: root });
@@ -134,6 +254,7 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         ++version.current;
         setSnapshot(null);
+        setChoosingSessions(false);
         setPageId('');
         setSelected('');
         setConfirmation(null);
@@ -144,15 +265,16 @@ window.__ModuleLoader__.load({
         void load(project);
       }, [project, load]);
       useEffect(() => {
-        if (busy !== 'run' && !snapshot?.running) return;
-        const timer = setTimeout(() => void load(project, false), 2000);
+        if (loading || (busy !== 'run' && !snapshot?.running)) return;
+        const timer = setTimeout(() => void load(project, { background: true }), 2000);
         return () => clearTimeout(timer);
-      }, [snapshot, busy, project, load]);
+      }, [snapshot, busy, loading, project, load]);
       async function act(method, extra = {}) {
         if (busy || !project) return;
         const root = project;
         setBusy(method);
         if (method === 'run') setSnapshot(previous => previous && { ...previous, runLog: [] });
+        if (method === 'run') setTab('runLog');
         setError('');
         setNotice(null);
         setConfirmation(null);
@@ -165,8 +287,8 @@ window.__ModuleLoader__.load({
         } finally {
           if (alive.current && currentProject.current === root) {
             // Read even after failure: a disconnected response can hide a committed revision.
-            setBusy(false);
-            await load(root, false);
+            await load(root, { background: method === 'run', clearError: false });
+            if (alive.current && currentProject.current === root) setBusy(false);
           }
         }
       }
@@ -203,7 +325,7 @@ window.__ModuleLoader__.load({
             update?.currentVersion && h('span', { className: 'dreaming-version' }, `v${update.currentVersion}`),
             button(updateBusy ? t('checking') : t('checkUpdate'), () => void checkUpdate(true), { disabled: updateBusy }),
             button(loading ? t('loading') : t('refresh'), () => void (project ? load(project) : loadProjects()), { disabled: busy || loading }),
-            button(busy || snapshot?.running ? t('running') : t('dream'), () => void act('run'), { className: 'dreaming-button primary', disabled: !project || !snapshot || locked }))),
+            button(busy || snapshot?.running ? t('running') : t('dream'), () => setChoosingSessions(true), { className: 'dreaming-button primary', disabled: !project || !snapshot || locked }))),
         update?.updateAvailable && !updateDismissed && h('div', { role: 'status', className: 'dreaming-message dreaming-update' },
           h('div', null,
             h('strong', null, t('updateAvailable')),
@@ -215,11 +337,12 @@ window.__ModuleLoader__.load({
         update?.manual && !update.error && !update.updateAvailable && h('p', { role: 'status', className: 'dreaming-small dreaming-muted' }, t('updateCurrent')),
         error && h('div', { role: 'alert', className: 'dreaming-message dreaming-error' }, error),
         notice && h('div', { role: 'status', className: 'dreaming-message' }, notice.method === 'run'
-          ? `${t('dreamDone')} ${t('created')}: ${notice.value.created} · ${t('updated')}: ${notice.value.updated} · ${t('retired')}: ${notice.value.retired}${notice.value.unchanged ? ` · ${t('unchanged')}` : ''}`
-          : `${t(notice.method === 'organizeWiki' ? 'wikiDone' : notice.method === 'setVisibility' ? 'visibilitySaved' : notice.method === 'setLevel' ? 'levelChanged' : notice.method === 'forget' ? 'forgotten' : 'rolledBack')} #${notice.value.revision}`),
+          ? `${t('dreamDone')} ${t('processedSessions')}: ${notice.value.processedSessions} · ${t('created')}: ${notice.value.created} · ${t('updated')}: ${notice.value.updated} · ${t('retired')}: ${notice.value.retired}${notice.value.unchanged ? ` · ${t('unchanged')}` : ''}${notice.value.deferred ? ` · ${t('selectionDeferred')}` : ''}`
+          : notice.method === 'saveSettings' ? t('settingsSaved') : `${t(notice.method === 'organizeWiki' ? 'wikiDone' : notice.method === 'setVisibility' ? 'visibilitySaved' : notice.method === 'setLevel' ? 'levelChanged' : notice.method === 'forget' ? 'forgotten' : 'rolledBack')} #${notice.value.revision}`),
         projects === null && !error && h('p', { role: 'status', className: 'dreaming-muted' }, t('loading')),
         projects?.length === 0 && empty(t('noProjects'), t('configureProjects')),
         projects?.length > 0 && h('label', { className: 'dreaming-field dreaming-project' }, h('span', { className: 'dreaming-small dreaming-muted' }, t('project')), h('select', { className: 'dreaming-select', value: project, title: project, disabled: busy, onChange: e => setProject(e.target.value) }, projects.map(root => h('option', { key: root, value: root }, `${root.split(/[\\/]/).filter(Boolean).pop()} — ${root}`)))),
+        choosingSessions && project && h(SessionPicker, { key: project, project, call, t, disabled: Boolean(busy || snapshot?.running), onCancel: () => setChoosingSessions(false), onStart: sessionIds => { setChoosingSessions(false); void act('run', { sessionIds }); } }),
         snapshot && h(React.Fragment, null,
           (last || busy === 'run') && h('section', { className: 'dreaming-message' },
             h('strong', null, t('runLog')),
@@ -230,8 +353,8 @@ window.__ModuleLoader__.load({
                 new Date(entry.at).toLocaleTimeString(), ' · ', t('runStage.' + entry.stage), entry.detail && ' · ' + entry.detail))))),
           h('div', { className: 'dreaming-stats' },
             ...[['activeCount', all.filter(f => f.status !== 'stale').length], ['supportedCount', all.filter(f => f.status === 'supported').length], ['uncertainCount', all.filter(f => f.status === 'uncertain').length], ['revision', `#${snapshot.revision}`]].map(([label, count]) => h('div', { className: 'dreaming-stat', key: label }, h('span', null, t(label)), h('strong', null, count)))),
-          h('div', { className: 'dreaming-tabs', 'aria-label': t('views') }, ...['memories', 'wiki', 'history'].map(value => h('button', { type: 'button', key: value, className: 'dreaming-tab', 'aria-pressed': tab === value, onClick: () => { setTab(value); setConfirmation(null); } }, t(value)))),
-          tab === 'memories' ? h('div', { className: 'dreaming-workspace' },
+          h('div', { className: 'dreaming-tabs', 'aria-label': t('views') }, ...['memories', 'wiki', 'runLog', 'usage', 'settings', 'history'].map(value => h('button', { type: 'button', key: value, className: 'dreaming-tab', 'aria-pressed': tab === value, onClick: () => { setTab(value); setConfirmation(null); } }, t(value)))),
+          tab === 'settings' ? snapshot.settings && h(RunSettings, { key: project, settings: snapshot.settings, t, disabled: Boolean(busy || loading || snapshot.running), onSave: settings => void act('saveSettings', { settings }) }) : tab === 'usage' ? h(UsageStats, { key: project, usage: snapshot.usage, t }) : tab === 'runLog' ? h(RunLog, { key: project, project, t, call, busy }) : tab === 'memories' ? h('div', { className: 'dreaming-workspace' },
             h('div', null,
               h('div', { className: 'dreaming-filters' },
                 h('input', { type: 'search', className: 'dreaming-search', value: query, onChange: e => setQuery(e.target.value), placeholder: t('search'), 'aria-label': t('search') }),

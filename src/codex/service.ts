@@ -1,3 +1,4 @@
+import { meteredGenerate, readUsage } from '../core/usage.ts'
 import { join } from 'node:path'
 import { CoreError, DreamEngine, MemoryStore, evidenceBudget, readMemory, recallView, renderIndex, searchMemory, type Generate, type MemoryLevel, type EngineConfig } from '../core/index.ts'
 import { type CodexConfig } from './config.ts'
@@ -48,7 +49,7 @@ export class CodexDreamService {
       revisions: await store.revisions(), autoRun: this.config.autoRun, modelConfigured: !!this.config.model,
       modelBackend: this.config.model?.backend ?? null,
       capture: 'Codex hooks observed after installation; private historical transcripts are not imported.',
-      cursors: state.cursors }
+      cursors: state.cursors, usage: await readUsage(store.directory) }
   }
 
   async search(root: string | undefined, query: string, limit = this.config.searchLimit) {
@@ -64,7 +65,7 @@ export class CodexDreamService {
       const store = this.store(projectRoot)
       const state = await store.read()
       const selected = await this.traces.collect(projectRoot, state.cursors, evidenceBudget(state, this.engineConfig), control)
-      const engine = new DreamEngine(store, this.engineConfig, this.generate)
+      const engine = new DreamEngine(store, this.engineConfig, meteredGenerate(store.directory, selected.batches.map(batch => batch.sessionId), this.generate))
       const result = await engine.run(selected.batches, control)
       return { ...result, sessionsRead: selected.sessionsRead, eventsSelected: selected.eventsSelected, deferred: selected.deferred, warnings: selected.warnings }
     })

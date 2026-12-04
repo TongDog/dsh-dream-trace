@@ -1,8 +1,10 @@
+/** Project-scoped Dreaming plugin for DeepSeek Harness 0.2.2-rc.1 – 0.2.2-rc.5. */
+import { type RunSettings } from './run-settings.ts';
 import { Context, Service } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { type ConfigInput, type DreamingConfig } from './config.ts';
-import { type MemoryLevel } from './core/index.ts';
-import type { UpdateStatus } from './ui-protocol.ts';
+import { type MemoryLevel, type RunResult } from './core/index.ts';
+import type { RunLog, UpdateStatus } from './ui-protocol.ts';
 export { Config } from './config.ts';
 export type { DreamingConfig, ConfigInput } from './config.ts';
 declare module '@deepseek-ai/cordis' {
@@ -36,6 +38,8 @@ export declare class DreamingService extends Service {
         maxOutputTokens: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         runTimeoutSeconds: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         searchLimit: import("@deepseek-ai/schemastery").default<number, number, "defined">;
+        turnConcurrency: import("@deepseek-ai/schemastery").default<number, number, "defined">;
+        allowImageReview: import("@deepseek-ai/schemastery").default<boolean, boolean, "defined">;
         verify: import("@deepseek-ai/schemastery").default<boolean, boolean, "defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
         projectRoots: import("@deepseek-ai/schemastery").default<string[], string[], "defined">;
@@ -56,6 +60,8 @@ export declare class DreamingService extends Service {
         maxOutputTokens: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         runTimeoutSeconds: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         searchLimit: import("@deepseek-ai/schemastery").default<number, number, "defined">;
+        turnConcurrency: import("@deepseek-ai/schemastery").default<number, number, "defined">;
+        allowImageReview: import("@deepseek-ai/schemastery").default<boolean, boolean, "defined">;
         verify: import("@deepseek-ai/schemastery").default<boolean, boolean, "defined">;
     }>>, "plain">;
     readonly config: DreamingConfig;
@@ -64,6 +70,7 @@ export declare class DreamingService extends Service {
     private readonly lifecycle;
     private readonly operations;
     private readonly runLogs;
+    private readonly turnLogs;
     private readonly lastRuns;
     private readonly delays;
     private updateCheck;
@@ -71,21 +78,31 @@ export declare class DreamingService extends Service {
     protected [Service.init](): Promise<void>;
     /** Resolve only the caller's current, explicitly enabled local project. */
     projectForAgent(agent: Agent | undefined): Promise<string>;
-    /** Consolidate one bounded batch; concurrent runs for a project are rejected. */
-    run(projectRoot: string, signal?: AbortSignal): Promise<{
+    /** Automatic runs take one bounded batch; explicit selections drain bounded batches under one project operation. */
+    run(projectRoot: string, signal?: AbortSignal, selectedSessionIds?: string[]): Promise<RunResult & {
         sessionsRead: number;
         eventsSelected: number;
         deferred: boolean;
-        revision: number;
-        processedSessions: number;
-        created: number;
-        updated: number;
-        retired: number;
-        unchanged: boolean;
+    }>;
+    conversations(projectRoot: string, signal?: AbortSignal): Promise<{
+        id: string;
+        createdAt: string;
+    }[]>;
+    saveSettings(projectRoot: string, settings: RunSettings, signal?: AbortSignal): Promise<{
+        maxOutputTokens: number;
+        turnConcurrency: number;
+        maxInputChars: number;
+        maxProposalChars: number;
+        maxSessionsPerRun: number;
+        maxEventsPerRun: number;
+        runTimeoutSeconds: number;
+        allowImageReview: boolean;
+        verify: boolean;
     }>;
     organizeWiki(projectRoot: string, signal?: AbortSignal): Promise<{
         revision: number;
     }>;
+    runLog(projectRoot: string): RunLog | null;
     /** Current revision, recent failures and available rollback targets. */
     status(projectRoot: string): Promise<{
         projectRoot: string;
@@ -108,9 +125,42 @@ export declare class DreamingService extends Service {
     checkUpdate(force?: boolean, signal?: AbortSignal): Promise<UpdateStatus>;
     /** A consistent current revision and its bounded notes, including retired notes. */
     snapshot(projectRoot: string): Promise<{
+        settings: {
+            maxOutputTokens: number;
+            turnConcurrency: number;
+            maxInputChars: number;
+            maxProposalChars: number;
+            maxSessionsPerRun: number;
+            maxEventsPerRun: number;
+            runTimeoutSeconds: number;
+            allowImageReview: boolean;
+            verify: boolean;
+        };
+        usage: {
+            totals: {
+                calls: number;
+                unknownCalls: number;
+                promptTokens: number;
+                completionTokens: number;
+                totalTokens: number;
+                cachedTokens: number;
+                reasoningTokens: number;
+            };
+            groups: ({
+                calls: number;
+                unknownCalls: number;
+                promptTokens: number;
+                completionTokens: number;
+                totalTokens: number;
+                cachedTokens: number;
+                reasoningTokens: number;
+            } & {
+                sessionIds: string[];
+            })[];
+        };
         runLog: {
             at: string;
-            stage: "done" | "extract" | "validate" | "review" | "save" | "unchanged" | "collect" | "failed";
+            stage: "failed" | "collect" | "extract" | "validate" | "review" | "save" | "done" | "unchanged";
             detail?: string | undefined;
         }[] | undefined;
         wiki: {

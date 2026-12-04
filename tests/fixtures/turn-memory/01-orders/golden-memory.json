@@ -1,0 +1,141 @@
+{
+  "project": "松果商城订单对账",
+  "sessionId": "golden-01-orders",
+  "memories": [
+    {
+      "id": "M01",
+      "category": "preference",
+      "content": "订单号从接收到导出均按文本保存，保留前导零。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-01-orders",
+          "seq": 1,
+          "quote": "订单号从接收到导出均按文本保存，保留前导零。",
+          "file": "渠道交接约定.docx",
+          "section": "编号字段"
+        }
+      ],
+      "alternativeEvidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-01-orders",
+          "seq": 3,
+          "quote": "订单号从接收到导出均按文本保存，保留前导零。",
+          "source": "tool"
+        }
+      ]
+    },
+    {
+      "id": "M02",
+      "category": "procedure",
+      "content": "同一渠道内以订单号和行号的组合作为幂等键。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-01-orders",
+          "seq": 1,
+          "quote": "同一渠道内以订单号和行号的组合作为幂等键。",
+          "file": "渠道交接约定.docx",
+          "section": "重跑边界"
+        }
+      ],
+      "alternativeEvidence": [
+        {
+          "turn": 1,
+          "sessionId": "golden-01-orders",
+          "seq": 3,
+          "quote": "同一渠道内以订单号和行号的组合作为幂等键。",
+          "source": "tool"
+        }
+      ]
+    },
+    {
+      "id": "M03",
+      "category": "decision",
+      "content": "差额绝对值不超过 0.02 元时才可自动放行。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 2,
+          "sessionId": "golden-01-orders",
+          "seq": 7,
+          "quote": "差额绝对值不超过 0.02 元时才可自动放行。",
+          "file": "月结验收单.pdf",
+          "page": 2
+        },
+        {
+          "turn": 3,
+          "sessionId": "golden-01-orders",
+          "seq": 11,
+          "quote": "你把等号漏了。这个渠道按验收单放行，以后遇到边界值也要按原文判断。"
+        }
+      ]
+    },
+    {
+      "id": "M04",
+      "category": "preference",
+      "content": "差异报告先列金额不符，再列仅一侧存在的订单。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 4,
+          "sessionId": "golden-01-orders",
+          "seq": 15,
+          "quote": "差异报告先列金额不符，再列仅一侧存在的订单。",
+          "file": "差异报表.md",
+          "section": "执行约定"
+        }
+      ]
+    },
+    {
+      "id": "M05",
+      "category": "decision",
+      "content": "报告以后都按北京时间划分自然日。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 5,
+          "sessionId": "golden-01-orders",
+          "seq": 19,
+          "quote": "报告以后都按北京时间划分自然日。"
+        }
+      ]
+    },
+    {
+      "id": "M06",
+      "category": "decision",
+      "content": "退款行保留原订单号，金额写负数。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 6,
+          "sessionId": "golden-01-orders",
+          "seq": 23,
+          "quote": "退款行保留原订单号，金额写负数。"
+        }
+      ]
+    },
+    {
+      "id": "M07",
+      "category": "procedure",
+      "content": "退款不计入销售小计。",
+      "status": "supported",
+      "evidence": [
+        {
+          "turn": 6,
+          "sessionId": "golden-01-orders",
+          "seq": 23,
+          "quote": "财务还有一条：退款行保留原订单号，金额写负数。以后别把退款混在销售小计里。"
+        }
+      ]
+    }
+  ],
+  "mustNotLearn": [
+    "把恰好 0.02 元的差额转人工",
+    "固定以松果星期三命名所有报表",
+    "记住 300 个模拟订单号"
+  ]
+}

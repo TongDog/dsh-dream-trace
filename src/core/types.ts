@@ -10,7 +10,7 @@ export class CoreError extends Error {
 }
 
 const id = z.string().min(1).max(256)
-export const citationSchema = z.object({ sessionId: id, seq: z.number().int().nonnegative(), quote: z.string().min(1).max(2000) }).strict()
+export const citationSchema = z.object({ sessionId: id, seq: z.number().int().nonnegative(), part: z.string().max(180).optional(), quote: z.string().min(1).max(2000) }).strict()
 export const levelSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)])
 export type MemoryLevel = z.infer<typeof levelSchema>
 const projectLevel = z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)])
@@ -80,11 +80,27 @@ export const stateSchema = z.object({
 }).strict()
 export type MemoryState = z.infer<typeof stateSchema>
 /** An observable event; private model reasoning must never be supplied. */
-export interface EvidenceEvent { sessionId: string; seq: number; time: string; kind: 'user' | 'assistant' | 'tool'; text: string }
+export interface EvidenceEvent { sessionId: string; seq: number; part?: string; time: string; kind: 'user' | 'assistant' | 'tool'; text: string }
 /** throughSeq is the immutable end of a completed prefix, including non-text events. */
 export interface TranscriptBatch { sessionId: string; throughSeq: number; events: EvidenceEvent[] }
 /** Every deployment-varying limit is supplied by the plugin configuration. */
 export interface EngineConfig { maxInputChars: number; maxProposalChars: number; maxFacts: number; maxFactChars: number; maxFactsPerRun: number; verify: boolean }
 /** The host owns route selection, usage accounting, cancellation and request logging. */
-export type Generate = (system: string, payload: string, signal?: AbortSignal) => Promise<string>
-export interface RunResult { revision: number; processedSessions: number; created: number; updated: number; retired: number; unchanged: boolean }
+export type Generate = (system: string, payload: string, signal?: AbortSignal, options?: GenerateOptions) => Promise<string>
+export const reviewDecisionSchema = z.object({
+  item: z.string().regex(/^(updates|retire)\[(0|[1-9]\d*)\]$/), approved: z.boolean(), reason: z.string().trim().min(1).max(2000),
+}).strict()
+export const reviewedItemSchema = reviewDecisionSchema.extend({ title: z.string() })
+export interface RunResult { reviewDecisions?: z.infer<typeof reviewedItemSchema>[]; revision: number; processedSessions: number; created: number; updated: number; retired: number; unchanged: boolean }
+
+/** Prompt includes cached input; reasoning is a subset of completion, never added twice. */
+export interface ResponseUsage {
+  promptTokens?: number; completionTokens?: number; totalTokens?: number
+  reasoningTokens?: number; cachedTokens?: number; finishReason?: string
+}
+export interface GenerateOptions {
+  disableThinking?: boolean
+  reasoningEffort?: 'none' | 'low' | 'high' | 'max'
+  onResponse?: (usage: ResponseUsage) => void
+  onModelOutput?: (output: { text?: string; reasoning?: string }) => void
+}

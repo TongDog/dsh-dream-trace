@@ -19,7 +19,7 @@ export declare function organizeWiki(store: MemoryStore, limits: Pick<EngineConf
         title: string;
         content: string;
         category: "procedure" | "decision" | "preference" | "fact" | "pitfall";
-        level: 1 | 4 | 2 | 3 | 5;
+        level: 1 | 2 | 4 | 3 | 5;
         status: "supported" | "uncertain" | "stale";
         sources: {
             sessionId: string;
@@ -27,6 +27,7 @@ export declare function organizeWiki(store: MemoryStore, limits: Pick<EngineConf
             quote: string;
             observedAt: string;
             kind: "user" | "assistant" | "tool";
+            part?: string | undefined;
         }[];
         createdAt: string;
         updatedAt: string;
