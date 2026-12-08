@@ -12,7 +12,7 @@ import { Config, configSchema, type ConfigInput, type DreamingConfig } from './c
 import { CoreError, DreamEngine, MemoryStore, evidenceBudget, readMemory, recallView, renderIndex, searchMemory, type MemoryLevel, type RecallView, type RunResult } from './core/index.ts'
 import { attachmentReader } from './attachment-reader.ts'
 import { extractTurns } from './turn-extraction.ts'
-import { collectTranscripts, listProjectSessions, type TranscriptQuery } from './transcripts.ts'
+import { collectTranscripts, estimateTranscriptTokens, listProjectSessions, type TranscriptQuery } from './transcripts.ts'
 import { organizeWiki, visiblePages } from './core/wiki.ts'
 import { generateInSession } from './worker.ts'
 import { registerTools } from './tools.ts'
@@ -41,7 +41,7 @@ function contains(root: string, path: string): boolean {
 
 /** Owns memory operations, model sessions, context contribution, and timers. */
 export class DreamingService extends Service {
-  static inject = ['agents', 'sessions', 'sessionPersistence', 'sessionQuery', 'systemPrompt', 'tools', 'workingDirectory']
+  static inject = ['llm', 'agents', 'sessions', 'sessionPersistence', 'sessionQuery', 'systemPrompt', 'tools', 'workingDirectory']
   static Config = Config
   readonly config: DreamingConfig
   private readonly projects = new Map<string, Project>()
@@ -72,7 +72,11 @@ export class DreamingService extends Service {
       const store = new MemoryStore(join(this.config.storageDirectory, id), id)
       await store.read()
       let settings = pickRunSettings(this.config)
-      try { settings = runSettingsSchema.parse(JSON.parse(await readFile(join(store.directory, 'settings.json'), 'utf8'))) }
+      try {
+        const saved = JSON.parse(await readFile(join(store.directory, 'settings.json'), 'utf8'))
+        delete saved.maxOutputTokens // v0.5.2 and earlier stored a fixed per-request cap.
+        settings = runSettingsSchema.parse({ reasoningEffort: this.config.reasoningEffort, ...saved })
+      }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
       this.projects.set(root, { root, store, settings })
     }
@@ -247,6 +251,12 @@ export class DreamingService extends Service {
 
   async conversations(projectRoot: string, signal?: AbortSignal) {
     return listProjectSessions(this.ctx.sessionQuery, this.project(projectRoot).root, signal)
+  }
+
+  async estimateTokens(projectRoot: string, sessionIds: string[], signal?: AbortSignal) {
+    const project = this.project(projectRoot)
+    const { cursors } = await project.store.read()
+    return estimateTranscriptTokens(this.ctx.sessionQuery, { projectRoot: project.root, sessionIds, cursors }, signal)
   }
 
   async saveSettings(projectRoot: string, settings: RunSettings, signal?: AbortSignal) {

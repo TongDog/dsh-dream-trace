@@ -10,6 +10,7 @@ const root = z.string().min(1).max(4096)
 const id = z.string().min(1).max(256)
 export const projectRequest = z.object({ projectRoot: root }).strict()
 export const runRequest = projectRequest.extend({ sessionIds: sessionSelectionSchema.optional() }).strict()
+export const estimateRequest = projectRequest.extend({ sessionIds: sessionSelectionSchema }).strict()
 export const settingsRequest = projectRequest.extend({ settings: runSettingsSchema }).strict()
 const conversationsResult = z.array(z.object({ id, createdAt: z.iso.datetime() }).strict())
 export type RunRequest = z.infer<typeof runRequest>
@@ -79,6 +80,7 @@ export interface DreamingUiRemote {
   read(request: FactRequest, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof visibleFactSchema>>>
   organizeWiki(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<{ revision: number }>>
   conversations(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof conversationsResult>>>
+  estimateTokens(request: z.infer<typeof estimateRequest>, signal?: AbortSignal): Promise<RemoteResult<number>>
   saveSettings(request: SettingsRequest, signal?: AbortSignal): Promise<RemoteResult<RunSettings>>
   run(request: RunRequest, signal?: AbortSignal): Promise<RemoteResult<DreamingRunResult>>
   setVisibility(request: VisibilityRequest, signal?: AbortSignal): Promise<RemoteResult<{ revision: number }>>
@@ -110,6 +112,7 @@ const definitions = {
   read: { request: factRequest, result: visibleFactSchema },
   organizeWiki: { request: projectRequest, result: revisionResult },
   conversations: { request: projectRequest, result: conversationsResult },
+  estimateTokens: { request: estimateRequest, result: count },
   saveSettings: { request: settingsRequest, result: runSettingsSchema },
   run: { request: runRequest, result: runResult },
   setVisibility: { request: visibilityRequest, result: revisionResult },

@@ -16,7 +16,13 @@ export declare const configSchema: z.ZodObject<{
     maxFactChars: z.ZodDefault<z.ZodNumber>;
     maxFactsPerRun: z.ZodDefault<z.ZodNumber>;
     maxIndexChars: z.ZodDefault<z.ZodNumber>;
-    maxOutputTokens: z.ZodDefault<z.ZodNumber>;
+    maxOutputTokens: z.ZodOptional<z.ZodNumber>;
+    reasoningEffort: z.ZodDefault<z.ZodEnum<{
+        low: "low";
+        high: "high";
+        max: "max";
+        off: "off";
+    }>>;
     runTimeoutSeconds: z.ZodDefault<z.ZodNumber>;
     searchLimit: z.ZodDefault<z.ZodNumber>;
     turnConcurrency: z.ZodDefault<z.ZodNumber>;
@@ -42,7 +48,7 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
     maxFactChars: Schema<number, number, "defined">;
     maxFactsPerRun: Schema<number, number, "defined">;
     maxIndexChars: Schema<number, number, "defined">;
-    maxOutputTokens: Schema<number, number, "defined">;
+    reasoningEffort: Schema<"low" | "high" | "max" | "off", "low" | "high" | "max" | "off", "defined">;
     runTimeoutSeconds: Schema<number, number, "defined">;
     searchLimit: Schema<number, number, "defined">;
     turnConcurrency: Schema<number, number, "defined">;
@@ -64,7 +70,7 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
     maxFactChars: Schema<number, number, "defined">;
     maxFactsPerRun: Schema<number, number, "defined">;
     maxIndexChars: Schema<number, number, "defined">;
-    maxOutputTokens: Schema<number, number, "defined">;
+    reasoningEffort: Schema<"low" | "high" | "max" | "off", "low" | "high" | "max" | "off", "defined">;
     runTimeoutSeconds: Schema<number, number, "defined">;
     searchLimit: Schema<number, number, "defined">;
     turnConcurrency: Schema<number, number, "defined">;

@@ -62,6 +62,24 @@ function inside(root: string, path: string): boolean {
  * @throws TranscriptError when a single pending turn cannot fit or a cursor splits a turn.
  */
 export async function collectTranscripts(query: TranscriptQuery, options: TranscriptOptions, signal?: AbortSignal): Promise<TranscriptCollection> {
+  return scanTranscripts(query, options, signal)
+}
+
+type TranscriptScope = Pick<TranscriptOptions, 'projectRoot' | 'sessionIds' | 'cursors'>
+
+/** Estimate pending visible text locally. Skip prompts, binary attachments and model output costs. */
+export async function estimateTranscriptTokens(query: TranscriptQuery, scope: TranscriptScope, signal?: AbortSignal) {
+  let tokens = 0
+  await scanTranscripts(query, { ...scope, maxChars: Infinity, maxSessions: Infinity, maxEvents: Infinity }, signal, events => {
+    for (const event of events) {
+      // Approximate four ASCII characters or one non-ASCII code point per token.
+      for (const char of event.text) tokens += char.codePointAt(0)! < 128 ? 0.25 : 1
+    }
+  })
+  return Math.ceil(tokens)
+}
+
+async function scanTranscripts(query: TranscriptQuery, options: TranscriptOptions, signal?: AbortSignal, measure?: (events: TurnEvent[]) => void): Promise<TranscriptCollection> {
   signal?.throwIfAborted()
   const root = await realpath(options.projectRoot)
   signal?.throwIfAborted()
@@ -152,6 +170,10 @@ export async function collectTranscripts(query: TranscriptQuery, options: Transc
       }
       if (turn.foreign) result.skippedCrossProjectTurns++
       const additions = turn.foreign ? [] : turn.events
+      if (measure) {
+        measure(additions)
+        continue
+      }
       const next: TurnBatch = {
         ...(background.length > 0 && { background }),
         sessionId: header.id,

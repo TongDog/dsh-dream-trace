@@ -44,15 +44,15 @@ test('conversation picker supports individual selection, select-all, clear and e
 })
 
 test('settings form sends edited numeric parameters only on save', async () => {
-  const settings = { maxOutputTokens: 6000, turnConcurrency: 3 }
+  const settings = { reasoningEffort: 'off', turnConcurrency: 3 }
   const render = await components([settings])
   const saves: any[] = []
   const page = () => render('RunSettings', { settings, onSave: (value: unknown) => { saves.push(value) } })
   const fields = nodes(page()).filter(node => node.tag === 'input' && node.props.type === 'number')
-  fields[0].props.onChange({ target: { value: '12000' } })
-  fields[1].props.onChange({ target: { value: '5' } })
+  nodes(page()).find(node => node.tag === 'select').props.onChange({ target: { value: 'high' } })
+  fields[0].props.onChange({ target: { value: '5' } })
   assert.equal(saves.length, 0)
   page().props.onSubmit({ preventDefault() {} })
-  assert.equal(saves[0].maxOutputTokens, 12000)
+  assert.equal(saves[0].reasoningEffort, 'high')
   assert.equal(saves[0].turnConcurrency, 5)
 })

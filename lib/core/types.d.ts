@@ -2,8 +2,8 @@
 import { z } from 'zod';
 /** Structured failures; COMMIT_UNKNOWN requires re-reading current state before retrying. */
 export declare class CoreError extends Error {
-    readonly code: 'BUSY' | 'CORRUPT_STORE' | 'INVALID_PROPOSAL' | 'UNSUPPORTED_EVIDENCE' | 'SECRET_DETECTED' | 'INPUT_LIMIT' | 'MEMORY_LIMIT' | 'REVIEW_REJECTED' | 'NOT_FOUND' | 'INVALID_BATCH' | 'COMMIT_UNKNOWN';
-    constructor(code: 'BUSY' | 'CORRUPT_STORE' | 'INVALID_PROPOSAL' | 'UNSUPPORTED_EVIDENCE' | 'SECRET_DETECTED' | 'INPUT_LIMIT' | 'MEMORY_LIMIT' | 'REVIEW_REJECTED' | 'NOT_FOUND' | 'INVALID_BATCH' | 'COMMIT_UNKNOWN', message: string, options?: ErrorOptions);
+    readonly code: 'MODEL_OUTPUT_LIMIT' | 'BUSY' | 'CORRUPT_STORE' | 'INVALID_PROPOSAL' | 'UNSUPPORTED_EVIDENCE' | 'SECRET_DETECTED' | 'INPUT_LIMIT' | 'MEMORY_LIMIT' | 'REVIEW_REJECTED' | 'NOT_FOUND' | 'INVALID_BATCH' | 'COMMIT_UNKNOWN';
+    constructor(code: 'MODEL_OUTPUT_LIMIT' | 'BUSY' | 'CORRUPT_STORE' | 'INVALID_PROPOSAL' | 'UNSUPPORTED_EVIDENCE' | 'SECRET_DETECTED' | 'INPUT_LIMIT' | 'MEMORY_LIMIT' | 'REVIEW_REJECTED' | 'NOT_FOUND' | 'INVALID_BATCH' | 'COMMIT_UNKNOWN', message: string, options?: ErrorOptions);
 }
 export declare const citationSchema: z.ZodObject<{
     sessionId: z.ZodString;

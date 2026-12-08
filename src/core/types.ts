@@ -3,7 +3,7 @@ import { z } from 'zod'
 
 /** Structured failures; COMMIT_UNKNOWN requires re-reading current state before retrying. */
 export class CoreError extends Error {
-  constructor(public readonly code: 'BUSY' | 'CORRUPT_STORE' | 'INVALID_PROPOSAL' | 'UNSUPPORTED_EVIDENCE' | 'SECRET_DETECTED' | 'INPUT_LIMIT' | 'MEMORY_LIMIT' | 'REVIEW_REJECTED' | 'NOT_FOUND' | 'INVALID_BATCH' | 'COMMIT_UNKNOWN', message: string, options?: ErrorOptions) {
+  constructor(public readonly code: 'MODEL_OUTPUT_LIMIT' | 'BUSY' | 'CORRUPT_STORE' | 'INVALID_PROPOSAL' | 'UNSUPPORTED_EVIDENCE' | 'SECRET_DETECTED' | 'INPUT_LIMIT' | 'MEMORY_LIMIT' | 'REVIEW_REJECTED' | 'NOT_FOUND' | 'INVALID_BATCH' | 'COMMIT_UNKNOWN', message: string, options?: ErrorOptions) {
     super(message, options)
     this.name = 'DreamingError'
   }

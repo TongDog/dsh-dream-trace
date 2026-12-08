@@ -131,6 +131,20 @@ window.__ModuleLoader__.load({
       const [chosen, setChosen] = useState([]);
       const [error, setError] = useState('');
       const [retry, setRetry] = useState(0);
+      const [estimate, setEstimate] = useState(null);
+      useEffect(() => {
+        if (!chosen.length) return;
+        const controller = new AbortController();
+        const timer = setTimeout(async () => {
+          try {
+            const tokens = await call('estimateTokens', { projectRoot: project, sessionIds: chosen }, controller.signal);
+            if (!controller.signal.aborted) setEstimate({ chosen, tokens });
+          } catch (error) {
+            if (!controller.signal.aborted) setEstimate({ chosen, error: error.message || String(error) });
+          }
+        }, 200);
+        return () => { clearTimeout(timer); controller.abort(); };
+      }, [project, chosen, call]);
       useEffect(() => {
         let active = true;
         setItems(null); setChosen([]); setError('');
@@ -147,6 +161,9 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'dreaming-button', disabled: disabled || !items.length, onClick: () => setChosen(items.map(item => item.id)) }, t('selectAll')),
             h('button', { type: 'button', className: 'dreaming-button', disabled: disabled || !chosen.length, onClick: () => setChosen([]) }, t('clearSelection')),
             h('span', { role: 'status' }, `${t('selectedCount')}: ${chosen.length} / ${items.length}`)),
+          chosen.length > 0 && h('p', { role: 'status', className: 'dreaming-muted' },
+            t('estimateLabel'), ' · ', estimate?.chosen !== chosen ? t('loading') :
+              estimate.error ? estimate.error : '≈ ' + estimate.tokens.toLocaleString() + ' tokens'),
           !items.length && h('p', { className: 'dreaming-empty' }, t('noConversations')),
           h('div', { className: 'dreaming-list', style: { marginTop: 12 } }, ...items.map(item => h('label', { key: item.id, className: 'dreaming-card' },
             h('span', null, h('input', { type: 'checkbox', disabled, checked: chosen.includes(item.id), onChange: event => setChosen(previous => event.target.checked ? [...previous, item.id] : previous.filter(id => id !== item.id)) }), ' ', item.id),
@@ -158,13 +175,17 @@ window.__ModuleLoader__.load({
     function RunSettings({ settings, t, disabled, onSave }) {
       const [draft, setDraft] = useState(settings);
       useEffect(() => { setDraft(settings); }, [JSON.stringify(settings)]);
-      const fields = [['maxOutputTokens', 256, 64000], ['turnConcurrency', 1, 16], ['maxInputChars', 4000, 1000000], ['maxProposalChars', 500, 200000], ['maxSessionsPerRun', 1, 1000], ['maxEventsPerRun', 1, 100000], ['runTimeoutSeconds', 1, 3600]];
+      const fields = [['turnConcurrency', 1, 16], ['maxInputChars', 4000, 1000000], ['maxProposalChars', 500, 200000], ['maxSessionsPerRun', 1, 1000], ['maxEventsPerRun', 1, 100000], ['runTimeoutSeconds', 1, 3600]];
       return h('form', { onSubmit: event => { event.preventDefault(); onSave(draft); } },
         h('p', { className: 'dreaming-muted dreaming-caption' }, t('settingsHint')),
         h('div', { className: 'dreaming-stats' }, ...fields.map(([key, min, max]) => h('label', { key, className: 'dreaming-field' },
           t('setting.' + key),
           h('input', { type: 'number', className: 'dreaming-search', required: true, min, max, step: 1, disabled, value: draft[key], onChange: event => setDraft(previous => ({ ...previous, [key]: event.target.value === '' ? '' : Number(event.target.value) })) }),
           h('span', { className: 'dreaming-small dreaming-muted' }, `${min}–${max}`)))),
+        h('label', { className: 'dreaming-field' }, t('setting.reasoningEffort'),
+          h('select', { className: 'dreaming-select', value: draft.reasoningEffort, disabled,
+            onChange: event => setDraft(previous => ({ ...previous, reasoningEffort: event.target.value })) },
+          ...['off', 'low', 'high', 'max'].map(value => h('option', { key: value, value }, t('effort.' + value))))),
         ...['verify', 'allowImageReview'].map(key => h('label', { key, className: 'dreaming-access' }, t('setting.' + key), h('input', { type: 'checkbox', disabled, checked: draft[key], onChange: event => setDraft(previous => ({ ...previous, [key]: event.target.checked })) }))),
         h('button', { type: 'submit', className: 'dreaming-button primary', disabled }, t('saveSettings')));
     }
@@ -200,8 +221,8 @@ window.__ModuleLoader__.load({
         const message = e?.message || String(e);
         return `${translate.current('requestError')}${code ? ` (${code})` : ''}: ${message}`;
       }, []);
-      const call = useCallback(async (method, request) => {
-        const result = request === undefined ? await api[method]() : await api[method](request);
+      const call = useCallback(async (method, request, signal) => {
+        const result = request === undefined ? await api[method]() : await api[method](request, signal);
         if (!result.ok) throw result.error;
         return result.value;
       }, [api]);

@@ -1,4 +1,4 @@
-import type { ResponseUsage } from './core/types.ts';
+import { type ResponseUsage } from './core/types.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import { type ImageBlock } from '@deepseek-ai/dsh-llm';
 import type { DreamingConfig } from './config.ts';

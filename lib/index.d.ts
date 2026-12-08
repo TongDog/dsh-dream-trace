@@ -35,7 +35,7 @@ export declare class DreamingService extends Service {
         maxFactChars: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         maxFactsPerRun: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         maxIndexChars: import("@deepseek-ai/schemastery").default<number, number, "defined">;
-        maxOutputTokens: import("@deepseek-ai/schemastery").default<number, number, "defined">;
+        reasoningEffort: import("@deepseek-ai/schemastery").default<"low" | "high" | "max" | "off", "low" | "high" | "max" | "off", "defined">;
         runTimeoutSeconds: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         searchLimit: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         turnConcurrency: import("@deepseek-ai/schemastery").default<number, number, "defined">;
@@ -57,7 +57,7 @@ export declare class DreamingService extends Service {
         maxFactChars: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         maxFactsPerRun: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         maxIndexChars: import("@deepseek-ai/schemastery").default<number, number, "defined">;
-        maxOutputTokens: import("@deepseek-ai/schemastery").default<number, number, "defined">;
+        reasoningEffort: import("@deepseek-ai/schemastery").default<"low" | "high" | "max" | "off", "low" | "high" | "max" | "off", "defined">;
         runTimeoutSeconds: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         searchLimit: import("@deepseek-ai/schemastery").default<number, number, "defined">;
         turnConcurrency: import("@deepseek-ai/schemastery").default<number, number, "defined">;
@@ -88,8 +88,9 @@ export declare class DreamingService extends Service {
         id: string;
         createdAt: string;
     }[]>;
+    estimateTokens(projectRoot: string, sessionIds: string[], signal?: AbortSignal): Promise<number>;
     saveSettings(projectRoot: string, settings: RunSettings, signal?: AbortSignal): Promise<{
-        maxOutputTokens: number;
+        reasoningEffort: "low" | "high" | "max" | "off";
         turnConcurrency: number;
         maxInputChars: number;
         maxProposalChars: number;
@@ -126,7 +127,7 @@ export declare class DreamingService extends Service {
     /** A consistent current revision and its bounded notes, including retired notes. */
     snapshot(projectRoot: string): Promise<{
         settings: {
-            maxOutputTokens: number;
+            reasoningEffort: "low" | "high" | "max" | "off";
             turnConcurrency: number;
             maxInputChars: number;
             maxProposalChars: number;

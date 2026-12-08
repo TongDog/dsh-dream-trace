@@ -6,11 +6,11 @@ import { z } from 'zod'
 import { CoreError } from './core/types.ts'
 import type { DreamingService } from './index.ts'
 import {
-  runRequest, settingsRequest, type RunRequest, type SettingsRequest, dreamingRemoteContribution, factRequest, levelRequest, projectRequest, rollbackRequest, searchRequest, updateCheckRequest, visibilityRequest,
+  estimateRequest, runRequest, settingsRequest, type RunRequest, type SettingsRequest, dreamingRemoteContribution, factRequest, levelRequest, projectRequest, rollbackRequest, searchRequest, updateCheckRequest, visibilityRequest,
   type FactRequest, type LevelRequest, type ProjectRequest, type RollbackRequest, type SearchRequest, type UpdateCheckRequest, type VisibilityRequest,
 } from './ui-protocol.ts'
 
-export type DreamingUiOperations = Pick<DreamingService, 'conversations' | 'saveSettings' | 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>
+export type DreamingUiOperations = Pick<DreamingService, 'conversations' | 'estimateTokens' | 'saveSettings' | 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>
 
 declare module '@deepseek-ai/cordis' {
   interface Context { dreamingUi: DreamingUiBridge }
@@ -66,6 +66,10 @@ export class DreamingUiBridge extends TypertRemoteService {
 
   conversations(request: ProjectRequest, signal: AbortSignal) {
     return this.scoped(projectRequest, request, signal, input => this.operations.conversations(input.projectRoot, signal))
+  }
+
+  estimateTokens(request: z.infer<typeof estimateRequest>, signal: AbortSignal) {
+    return this.scoped(estimateRequest, request, signal, input => this.operations.estimateTokens(input.projectRoot, input.sessionIds, signal))
   }
 
   saveSettings(request: SettingsRequest, signal: AbortSignal) {

@@ -10,10 +10,19 @@ export declare const runRequest: z.ZodObject<{
     projectRoot: z.ZodString;
     sessionIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
 }, z.core.$strict>;
+export declare const estimateRequest: z.ZodObject<{
+    projectRoot: z.ZodString;
+    sessionIds: z.ZodArray<z.ZodString>;
+}, z.core.$strict>;
 export declare const settingsRequest: z.ZodObject<{
     projectRoot: z.ZodString;
     settings: z.ZodObject<{
-        maxOutputTokens: z.ZodNumber;
+        reasoningEffort: z.ZodDefault<z.ZodEnum<{
+            low: "low";
+            high: "high";
+            max: "max";
+            off: "off";
+        }>>;
         turnConcurrency: z.ZodNumber;
         maxInputChars: z.ZodNumber;
         maxProposalChars: z.ZodNumber;
@@ -150,7 +159,12 @@ declare const snapshotResult: z.ZodObject<{
     autoRunAfterTurn: z.ZodBoolean;
     autoRunIntervalMinutes: z.ZodNumber;
     settings: z.ZodOptional<z.ZodObject<{
-        maxOutputTokens: z.ZodNumber;
+        reasoningEffort: z.ZodDefault<z.ZodEnum<{
+            low: "low";
+            high: "high";
+            max: "max";
+            off: "off";
+        }>>;
         turnConcurrency: z.ZodNumber;
         maxInputChars: z.ZodNumber;
         maxProposalChars: z.ZodNumber;
@@ -296,6 +310,7 @@ export interface DreamingUiRemote {
         revision: number;
     }>>;
     conversations(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof conversationsResult>>>;
+    estimateTokens(request: z.infer<typeof estimateRequest>, signal?: AbortSignal): Promise<RemoteResult<number>>;
     saveSettings(request: SettingsRequest, signal?: AbortSignal): Promise<RemoteResult<RunSettings>>;
     run(request: RunRequest, signal?: AbortSignal): Promise<RemoteResult<DreamingRunResult>>;
     setVisibility(request: VisibilityRequest, signal?: AbortSignal): Promise<RemoteResult<{

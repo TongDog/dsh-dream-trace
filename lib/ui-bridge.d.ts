@@ -1,9 +1,10 @@
 /** Owner-only visual memory operations over Harness's existing typed Remote API. */
 import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
+import { z } from 'zod';
 import type { DreamingService } from './index.ts';
-import { type RunRequest, type SettingsRequest, type FactRequest, type LevelRequest, type ProjectRequest, type RollbackRequest, type SearchRequest, type UpdateCheckRequest, type VisibilityRequest } from './ui-protocol.ts';
-export type DreamingUiOperations = Pick<DreamingService, 'conversations' | 'saveSettings' | 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>;
+import { estimateRequest, type RunRequest, type SettingsRequest, type FactRequest, type LevelRequest, type ProjectRequest, type RollbackRequest, type SearchRequest, type UpdateCheckRequest, type VisibilityRequest } from './ui-protocol.ts';
+export type DreamingUiOperations = Pick<DreamingService, 'conversations' | 'estimateTokens' | 'saveSettings' | 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>;
 declare module '@deepseek-ai/cordis' {
     interface Context {
         dreamingUi: DreamingUiBridge;
@@ -26,7 +27,7 @@ export declare class DreamingUiBridge extends TypertRemoteService {
     }>;
     snapshot(request: ProjectRequest, signal: AbortSignal): Promise<{
         settings: {
-            maxOutputTokens: number;
+            reasoningEffort: "low" | "high" | "max" | "off";
             turnConcurrency: number;
             maxInputChars: number;
             maxProposalChars: number;
@@ -128,8 +129,9 @@ export declare class DreamingUiBridge extends TypertRemoteService {
         id: string;
         createdAt: string;
     }[]>;
+    estimateTokens(request: z.infer<typeof estimateRequest>, signal: AbortSignal): Promise<number>;
     saveSettings(request: SettingsRequest, signal: AbortSignal): Promise<{
-        maxOutputTokens: number;
+        reasoningEffort: "low" | "high" | "max" | "off";
         turnConcurrency: number;
         maxInputChars: number;
         maxProposalChars: number;

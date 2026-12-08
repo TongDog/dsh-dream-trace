@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -8,6 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage, LlmAdapter, ToolCallId, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { ReasoningEffortId } from '@deepseek-ai/dsh-llm/brand'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SqliteSessionQuery from '@deepseek-ai/dsh-session-query-sqlite'
@@ -43,7 +44,8 @@ class ScriptedAdapter extends LlmAdapter {
   responder?: (request: GenerateOptions) => string | Promise<string>
 
   override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-    return Promise.resolve({ provider, id: model, name: model, contextWindow: 128000, defaultMaxTokens: 4096 })
+    return Promise.resolve({ provider, id: model, name: model, contextWindow: 128000, defaultMaxTokens: 4096,
+      reasoning: { efforts: ['off', 'low', 'high', 'max'].map(name => ({ id: ReasoningEffortId(name), name })) } })
   }
 
   async *stream(request: GenerateOptions): AsyncIterable<StreamChunk> {
@@ -390,6 +392,28 @@ test('PTC callers keep their executor while memory workers expose neither tools 
   }
 })
 
+test('legacy project output caps migrate to thinking off while preserving other settings', async () => {
+  const f = await fixture({ maxOutputTokens: 1234 })
+  try {
+    const { settings, storageDirectory } = await f.ctx.dreaming.snapshot(f.projectRoot)
+    const { reasoningEffort, ...rest } = settings
+    assert.equal(reasoningEffort, 'off')
+    const config = f.ctx.dreaming.config
+    await f.plugin.dispose()
+    await mkdir(storageDirectory, { recursive: true })
+    await writeFile(join(storageDirectory, 'settings.json'), JSON.stringify({ ...rest, maxOutputTokens: 20000, turnConcurrency: 2 }))
+    await f.ctx.plugin(Dreaming, config)
+    assert.deepEqual((await f.ctx.dreaming.snapshot(f.projectRoot)).settings, { ...settings, turnConcurrency: 2 })
+    const source = await f.harness.create(SessionId('old-settings'), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+    await send(source, instruction)
+    const before = f.adapter.requests.length
+    await f.ctx.dreaming.run(f.projectRoot)
+    const workers = f.adapter.requests.slice(before)
+    assert.equal(workers.length, 3)
+    assert.ok(workers.every(request => request.maxTokens === 4096 && request.reasoningEffort === 'off'))
+  } finally { await f.close() }
+})
+
 test('selected runs advance only selected cursors and use persisted project settings after restart', { timeout: 30000 }, async () => {
   const f = await fixture()
   try {
@@ -398,7 +422,7 @@ test('selected runs advance only selected cursors and use persisted project sett
       await send(agent, instruction)
     }
     const original = f.ctx.dreaming.config
-    const settings = { ...(await f.ctx.dreaming.snapshot(f.projectRoot)).settings, maxOutputTokens: 1234, turnConcurrency: 1, verify: false }
+    const settings = { ...(await f.ctx.dreaming.snapshot(f.projectRoot)).settings, reasoningEffort: 'low' as const, turnConcurrency: 1, verify: false }
     await f.ctx.dreaming.saveSettings(f.projectRoot, settings)
     await f.plugin.dispose()
     await f.ctx.plugin(Dreaming, original)
@@ -406,13 +430,19 @@ test('selected runs advance only selected cursors and use persisted project sett
     await assert.rejects(f.ctx.dreaming.run(f.projectRoot, undefined, []))
     await assert.rejects(f.ctx.dreaming.run(f.projectRoot, undefined, ['unknown']), /not available/)
     const before = f.adapter.requests.length
+    const estimate = (ids: string[]) => f.ctx.dreaming.estimateTokens(f.projectRoot, ids)
+    const single = await estimate(['selected-b'])
+    assert.ok(single > 0)
+    assert.ok(await estimate(['selected-a', 'selected-b']) > single)
+    assert.equal(f.adapter.requests.length, before)
     const result = await f.ctx.dreaming.run(f.projectRoot, undefined, ['selected-b'])
+    assert.equal(await estimate(['selected-b']), 0)
     assert.equal(result.processedSessions, 1)
     const log = f.ctx.dreaming.runLog(f.projectRoot)!
     assert.deepEqual([...new Set(log.turns.map(turn => turn.session))], ['selected-b'])
     const requests = f.adapter.requests.slice(before)
     assert.equal(requests.length, 2, 'saved verify=false suppresses the review call')
-    assert.ok(requests.every(request => request.maxTokens === 1234))
+    assert.ok(requests.every(request => request.maxTokens === 4096 && request.reasoningEffort === 'low'))
     const { readFile } = await import('node:fs/promises')
     const snapshot = await f.ctx.dreaming.snapshot(f.projectRoot)
     const state = JSON.parse(await readFile(join(snapshot.storageDirectory, `revision-${snapshot.revision}.json`), 'utf8'))

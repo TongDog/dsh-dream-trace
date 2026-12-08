@@ -421,11 +421,13 @@ test('project settings and selection use validated owner-only remote contracts',
     const ui = f.client.remote.dreamingUi
     const request = { projectRoot: f.projectRoot }
     const settings = value(await ui.snapshot(request)).settings!
-    const changed = { ...settings, turnConcurrency: 5, maxOutputTokens: 8192 }
+    const changed = { ...settings, turnConcurrency: 5, reasoningEffort: 'high' as const }
     assert.deepEqual(value(await ui.saveSettings({ ...request, settings: changed })), changed)
     assert.deepEqual(value(await ui.snapshot(request)).settings, changed)
     assert.equal(value(await ui.snapshot({ projectRoot: f.secondRoot })).settings?.turnConcurrency, settings.turnConcurrency)
     assert.ok(value(await ui.conversations(request)).some(item => item.id === 'memory-ui-tool-consumer'))
+    assert.ok(value(await ui.estimateTokens({ ...request, sessionIds: ['memory-ui-tool-consumer'] })) >= 0)
+    failure(await ui.estimateTokens({ ...request, sessionIds: [] }), 'gateway/input-invalid')
     failure(await ui.run({ ...request, sessionIds: [] }), 'gateway/input-invalid')
     failure(await ui.run({ ...request, sessionIds: ['missing'] }), 'dreaming/operation-failed')
     failure(await ui.saveSettings({ ...request, settings: { ...changed, turnConcurrency: 0 } }), 'gateway/input-invalid')

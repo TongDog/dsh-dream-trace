@@ -37,8 +37,12 @@ export declare class TranscriptError extends Error {
  * @throws TranscriptError when a single pending turn cannot fit or a cursor splits a turn.
  */
 export declare function collectTranscripts(query: TranscriptQuery, options: TranscriptOptions, signal?: AbortSignal): Promise<TranscriptCollection>;
+type TranscriptScope = Pick<TranscriptOptions, 'projectRoot' | 'sessionIds' | 'cursors'>;
+/** Estimate pending visible text locally. Skip prompts, binary attachments and model output costs. */
+export declare function estimateTranscriptTokens(query: TranscriptQuery, scope: TranscriptScope, signal?: AbortSignal): Promise<number>;
 /** Metadata only: never read foreign or worker conversation bodies for the picker. */
 export declare function listProjectSessions(query: TranscriptQuery, projectRoot: string, signal?: AbortSignal): Promise<{
     id: string;
     createdAt: string;
 }[]>;
+export {};
