@@ -81,6 +81,16 @@ export async function openSchedule(directory: string) {
     if (!db.prepare('PRAGMA table_info(blocked)').all().some(column => column.name === 'retry_after')) {
       db.exec('ALTER TABLE blocked ADD COLUMN retry_after INTEGER')
     }
+    if (db.prepare('PRAGMA user_version').get()?.user_version === 0) {
+      // Old indefinite holds could be keyed to the winning writer's revision.
+      // Re-evaluate them once on upgrade and keep ordinary timed backoff intact.
+      db.exec('BEGIN IMMEDIATE')
+      if (db.prepare('PRAGMA user_version').get()?.user_version === 0) {
+        db.prepare('DELETE FROM retry WHERE after=?').run(Number.MAX_SAFE_INTEGER)
+        db.exec('PRAGMA user_version=1')
+      }
+      db.exec('COMMIT')
+    }
     return db
   } catch (error) { db.close(); throw error }
 }

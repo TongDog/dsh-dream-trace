@@ -3,12 +3,16 @@ import { gzipSync, gunzipSync } from 'node:zlib'
 /** Independent accounting: memory rollback and failed reviews never erase consumed tokens. */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { mkdir, stat, readdir, readFile } from 'node:fs/promises'
+import { mkdir, stat, opendir, readFile } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { Generate, ResponseUsage } from './types.ts'
 import { usageTotalsSchema, type UsageTotals } from './usage-schema.ts'
 
+const importBatchSize = 32
+const importPauseMs = 25
+const imports = new Map<string, Promise<void>>()
 const sessions = new AsyncLocalStorage<string[]>()
 export function withUsageSessions<T>(ids: string[], action: () => T): T { return sessions.run([...new Set(ids)].sort(), action) }
 const count = (n: unknown): number | undefined => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : undefined
@@ -67,12 +71,9 @@ async function openArchive(directory: string) {
     db.exec('PRAGMA busy_timeout=1500; BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, data BLOB NOT NULL); CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT); CREATE TABLE IF NOT EXISTS damaged (id TEXT PRIMARY KEY)')
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='groups'").get()) {
       db.exec('CREATE TABLE groups (ids TEXT PRIMARY KEY, totals TEXT NOT NULL)')
-      for (const row of db.prepare('SELECT id,data FROM records').iterate()) {
-        let record: UsageRecord
-        try { record = recordSchema.parse(JSON.parse(gunzipSync(row.data as Uint8Array).toString())) }
-        catch { db.prepare('INSERT OR IGNORE INTO damaged VALUES (?)').run(row.id); continue }
-        accumulate(db, record)
-      }
+      // Rows appended after this cutoff already update groups in archive().
+      db.exec('CREATE TABLE IF NOT EXISTS group_rebuild (cursor INTEGER, cutoff INTEGER); DELETE FROM group_rebuild')
+      db.exec('INSERT INTO group_rebuild SELECT 0, rowid FROM records ORDER BY rowid DESC LIMIT 1')
     }
     db.exec('COMMIT')
     return db
@@ -90,13 +91,46 @@ function archive(db: DatabaseSync, id: string, record: UsageRecord) {
   } catch (error) { db.exec('ROLLBACK'); throw error }
 }
 
+async function rebuildGroups(db: DatabaseSync) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='group_rebuild'").get()) return
+  while (db.prepare('SELECT 1 FROM group_rebuild').get()) {
+    db.exec('BEGIN IMMEDIATE')
+    let more = false
+    try {
+      const range = db.prepare('SELECT cursor, cutoff FROM group_rebuild').get()
+      if (range) {
+        const rows = db.prepare('SELECT rowid, id, data FROM records WHERE rowid>? AND rowid<=? ORDER BY rowid LIMIT ?')
+          .all(range.cursor, range.cutoff, importBatchSize)
+        for (const row of rows) {
+          let record: UsageRecord
+          try { record = recordSchema.parse(JSON.parse(gunzipSync(row.data as Uint8Array).toString())) }
+          catch { db.prepare('INSERT OR IGNORE INTO damaged VALUES (?)').run(row.id); continue }
+          accumulate(db, record)
+        }
+        const last = rows.at(-1)
+        if (last && rows.length === importBatchSize && last.rowid !== range.cutoff) {
+          db.prepare('UPDATE group_rebuild SET cursor=?').run(last.rowid)
+          more = true
+        } else db.exec('DELETE FROM group_rebuild')
+      }
+      db.exec('COMMIT')
+    } catch (error) { db.exec('ROLLBACK'); throw error }
+    if (!more) return
+    await delay(importPauseMs)
+  }
+}
+
 async function importLegacy(db: DatabaseSync, directory: string) {
   const folder = join(directory, 'usage')
   let stamp: string
   try { stamp = String((await stat(folder, { bigint: true })).mtimeNs) }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error }
   if (db.prepare("SELECT value FROM metadata WHERE key='legacy-mtime'").get()?.value === stamp) return
-  for (const file of await readdir(folder)) {
+  let scanned = 0
+  for await (const entry of await opendir(folder)) {
+    if (scanned && scanned % importBatchSize === 0) await delay(importPauseMs)
+    scanned++
+    const file = entry.name
     if (!file.endsWith('.json') || db.prepare('SELECT 1 FROM records WHERE id=?').get(file)) continue
     let record: UsageRecord
     try { record = recordSchema.parse(JSON.parse(await readFile(join(folder, file), 'utf8'))) }
@@ -109,7 +143,12 @@ async function importLegacy(db: DatabaseSync, directory: string) {
 export async function readUsage(directory: string) {
   const db = await openArchive(directory)
   try {
-    await importLegacy(db, directory)
+    let pending = imports.get(directory)
+    if (!pending) {
+      pending = rebuildGroups(db).then(() => importLegacy(db, directory)).finally(() => imports.delete(directory))
+      imports.set(directory, pending)
+    }
+    await pending
     const totals = empty()
     const groups = db.prepare('SELECT ids, totals FROM groups').all().map(row => {
       const group = usageTotalsSchema.parse(JSON.parse(String(row.totals)))

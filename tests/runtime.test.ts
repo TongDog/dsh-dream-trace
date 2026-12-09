@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
@@ -9,7 +9,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage, LlmAdapter, LlmError, ToolCallId, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm/brand'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SqliteSessionQuery from '@deepseek-ai/dsh-session-query-sqlite'
 import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
@@ -166,6 +166,10 @@ test('real DSH sessions produce persistent memories and later logged recall with
     await send(source, instruction)
     await f.ctx.sessionPersistence.flush()
 
+    const { storageDirectory } = await f.ctx.dreaming.snapshot(f.projectRoot)
+    const archive = join(storageDirectory, 'worker-sessions')
+    await mkdir(join(archive, '2000-01-01'), { recursive: true })
+    await mkdir(join(archive, 'unmanaged'))
     const result = await f.ctx.dreaming.run(f.projectRoot)
     assert.equal(result.created, 1)
     assert.equal(result.updated, 0)
@@ -182,16 +186,28 @@ test('real DSH sessions produce persistent memories and later logged recall with
     assert.equal(f.adapter.requests.length, requestsAfterFirstRun, 'processed history and workers must not cause more inference')
 
     const sessions = await f.ctx.sessionQuery.listSessions()
-    const workers = sessions.filter(record => record.header.id.startsWith('dreaming-worker-'))
-    assert.equal(workers.length, 3, 'candidate extraction, merge and semantic review each have an auditable session')
-    for (const record of workers) {
-      assert.equal(record.persisted, true)
-      assert.equal(record.live, false)
-      const replay = await f.ctx.sessionQuery.readSession(record.header.id)
-      assert.ok(replay.events.some(event => event.type === 'user/message'))
-      assert.ok(replay.events.some(event => event.type === 'assistant/message'))
-      assert.ok(replay.events.some(event => event.type === 'turn/end'))
-    }
+    assert.deepEqual(sessions.map(record => record.header.id), [source.id])
+    const buckets = (await readdir(archive)).sort()
+    assert.deepEqual(buckets.filter(name => !/^\d{4}-\d{2}-\d{2}$/.test(name)), ['unmanaged'])
+    assert.ok(!buckets.includes('2000-01-01'))
+    const audit = new Context()
+    try {
+      await audit.plugin(SessionStore)
+      const day = buckets.find(name => name !== 'unmanaged')!
+      await audit.plugin(JsonlPersistence, { root: join(archive, day) })
+      const workers = await audit.sessionPersistence.list()
+      assert.equal(workers.length, 3, 'extraction, merge and review keep private replay logs')
+      for (const { header } of workers) {
+        assert.match(header.id, /^dreaming-worker-/)
+        const handle = await audit.sessionPersistence.open(header.id, 'read')
+        try {
+          const { events } = await handle.read()
+          assert.ok(events.some(event => event.type === 'user/message'))
+          assert.ok(events.some(event => event.type === 'assistant/message'))
+          assert.ok(events.some(event => event.type === 'turn/end'))
+        } finally { await handle.close() }
+      }
+    } finally { await audit.fiber.dispose() }
 
     const next = await f.harness.create(SessionId('next-conversation'), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
     await send(next, 'What should I remember before working on this project?')
@@ -252,6 +268,7 @@ test('cancelling a live worker leaves memory unpublished and permits a clean ret
     const run = f.ctx.dreaming.run(f.projectRoot, cancellation.signal)
     const rejected = assert.rejects(run)
     await Promise.race([started, run.then(() => { throw new Error('The worker did not start before consolidation completed.') })])
+    assert.deepEqual((await f.ctx.sessionQuery.listSessions()).map(record => record.header.id), [source.id])
     const live = f.ctx.dreaming.runLog(f.projectRoot)!
     assert.deepEqual(live.entries.map(entry => entry.stage), ['collect', 'extract'])
     assert.equal(live.turns.length, 1)
@@ -645,4 +662,52 @@ test('automatic input failure for one session survives restart and permits the n
   assert.equal(run.processedSessions, 1)
   const facts = (await f.ctx.dreaming.snapshot(f.projectRoot)).memories
   assert.equal(facts[0].sources[0].sessionId, 'later')
+})
+
+test('an automatic revision conflict holds only the losing revision and retries the committed revision after restart', async t => {
+  const { MemoryStore } = await import('../src/core/store.ts')
+  const { openSchedule } = await import('../src/background.ts')
+  const f = await fixture()
+  t.after(f.close)
+  const source = await f.harness.create(SessionId('conflict-source'), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+  await send(source, instruction)
+  const { storageDirectory } = await f.ctx.dreaming.snapshot(f.projectRoot)
+  const store = new MemoryStore(storageDirectory, basename(storageDirectory))
+  f.adapter.responder = async () => {
+    await store.transact(async state => state)
+    return '{"candidates":[]}'
+  }
+  await f.ctx.dreaming['autoRun'](f.projectRoot)
+  assert.equal((await store.read()).revision, 1)
+  const db = await openSchedule(storageDirectory)
+  try {
+    const retry = db.prepare('SELECT fingerprint, after FROM retry WHERE id=1').get()!
+    assert.equal(JSON.parse(String(retry.fingerprint))[0], 0)
+    assert.equal(retry.after, Number.MAX_SAFE_INTEGER)
+  } finally { db.close() }
+
+  const config = f.ctx.dreaming.config
+  await f.plugin.dispose()
+  await f.ctx.plugin(Dreaming, config)
+  f.adapter.responder = undefined
+  await f.ctx.dreaming['autoRun'](f.projectRoot)
+  assert.equal((await store.read()).revision, 2)
+  assert.ok((await store.read()).cursors[source.id] >= 0)
+})
+
+test('a successful narrowed retry restores the configured automatic batch size', async t => {
+  const { CoreError, MemoryStore } = await import('../src/core/index.ts')
+  const f = await fixture({ maxSessionsPerRun: 3 })
+  t.after(f.close)
+  for (const id of ['batch-a', 'batch-b', 'batch-c']) {
+    const agent = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+    await send(agent, instruction)
+  }
+  const fail = t.mock.method(MemoryStore.prototype, 'optimistic', async () => { throw new CoreError('INPUT_LIMIT', 'combined batch too large') })
+  const run = () => f.ctx.dreaming.run(f.projectRoot, undefined, undefined, true)
+  await assert.rejects(run(), { code: 'BATCH_INPUT_LIMIT' })
+  fail.mock.restore()
+  f.adapter.responder = () => '{"candidates":[]}'
+  assert.equal((await run()).processedSessions, 1)
+  assert.equal((await run()).processedSessions, 2)
 })

@@ -1,9 +1,10 @@
 import { gzip, gunzip } from 'node:zlib'
+import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 /** Immutable JSON revisions with one atomic, checksummed current pointer. */
 import { createHash, randomUUID } from 'node:crypto'
 import fs, { type BigIntStats, type PathLike } from 'node:fs'
-import { mkdir, open, readdir, readFile, realpath, rename, stat, unlink } from 'node:fs/promises'
+import { mkdir, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import lockfile from 'proper-lockfile'
 import { z } from 'zod'
@@ -320,28 +321,27 @@ export class MemoryStore {
     const pointer = await this.pointer()
     if (!pointer || pointer.revision - 32 <= this.archivedThrough) return
     const through = pointer.revision - 32
-    const revisions: number[] = []
-    if (!this.archivedThrough) {
-      // On restart plain files can be interleaved with completed archives.
-      for (const file of await readdir(this.directory)) {
-        const match = /^revision-(\d+)\.json$/.exec(file)
-        if (match && Number(match[1]) <= through) revisions.push(Number(match[1]))
-      }
-    } else {
-      for (let revision = this.archivedThrough + 1; revision <= through; revision++) revisions.push(revision)
-    }
-    for (const revision of revisions) {
+    for (let revision = this.archivedThrough + 1, batch = 0; revision <= through; revision++) {
       signal?.throwIfAborted()
+      if (batch === 8) {
+        await delay(25, undefined, { signal })
+        batch = 0
+      }
+      batch++
       const path = this.path(revision)
       let original: Buffer
       try { original = await readFile(path) }
-      catch (error) { if (missing(error)) continue; throw error }
+      catch (error) {
+        if (!missing(error)) throw error
+        this.archivedThrough = revision
+        continue
+      }
       const packed = await compress(original)
       if (!(await decompress(packed)).equals(original)) throw new Error('Revision archive verification failed')
       await this.atomicWrite(path + '.gz', packed)
       try { await unlink(path) } catch (error) { if (!missing(error)) throw error }
+      this.archivedThrough = revision
     }
-    this.archivedThrough = through
   }
 
   /** @returns Committed revisions, newest first. Orphaned interrupted writes are excluded. */

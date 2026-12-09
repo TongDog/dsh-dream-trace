@@ -1,5 +1,5 @@
 import { type ResponseUsage } from './core/types.ts';
-import type { Context } from '@deepseek-ai/cordis';
+import { Context } from '@deepseek-ai/cordis';
 import { type ImageBlock } from '@deepseek-ai/dsh-llm';
 import type { DreamingConfig } from './config.ts';
 declare module '@deepseek-ai/dsh-llm' {
@@ -10,9 +10,21 @@ declare module '@deepseek-ai/dsh-llm' {
         };
     }
 }
+/** One private Agent loop per operation. Only the model route crosses into the Host.
+ * Web mentions enumerate the whole Host session index, including subagents.
+ */
+export declare class WorkerSessions {
+    private host;
+    private directory;
+    private runtime?;
+    constructor(host: Context, directory: string);
+    context(): Promise<Context>;
+    private open;
+    [Symbol.asyncDispose](): Promise<void>;
+}
 /**
  * Execute one bounded model response. The production Agent loop owns logging.
- * @param ctx Plugin-owned context with an Agent factory and persistence.
+ * @param workers Operation-owned private session runtime.
  * @param config Model route and output limit.
  * @param projectRoot The already-authorized project directory.
  * @param system Consolidation instructions.
@@ -20,4 +32,4 @@ declare module '@deepseek-ai/dsh-llm' {
  * @param signal Caller and plugin lifecycle cancellation.
  * @returns The one model response, after a durable session flush.
  */
-export declare function generateInSession(ctx: Context, config: DreamingConfig, projectRoot: string, system: string, payload: string, signal: AbortSignal, images?: ImageBlock[], onResponse?: (usage: ResponseUsage) => void): Promise<string>;
+export declare function generateInSession(workers: WorkerSessions, config: DreamingConfig, projectRoot: string, system: string, payload: string, signal: AbortSignal, images?: ImageBlock[], onResponse?: (usage: ResponseUsage) => void): Promise<string>;

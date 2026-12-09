@@ -94,11 +94,24 @@ test('legacy accounting imports once and rebuilds its summary from compressed ca
   const record = { sessionIds: ['project'], at: '2026-01-01', failed: false, calls: 1, unknownCalls: 0,
     promptTokens: 2, completionTokens: 1, totalTokens: 3, cachedTokens: 0, reasoningTokens: 0 }
   for (let i = 0; i < 256; i++) await writeFile(join(legacy, i + '.json'), JSON.stringify(record))
-  const initial = await readUsage(dir)
+  const [initial, concurrent] = await Promise.all([readUsage(dir), readUsage(dir)])
+  assert.deepEqual(concurrent, initial)
   assert.equal(initial.totals.totalTokens, 768)
   assert.deepEqual(await readUsage(dir), initial)
   const db = new DatabaseSync(join(dir, 'usage-archive.sqlite'))
   db.exec('DROP TABLE groups')
-  db.close()
-  assert.deepEqual(await readUsage(dir), initial)
+  t.after(() => db.close())
+  const rebuilding = readUsage(dir)
+  const { setTimeout: delay } = await import('node:timers/promises')
+  const deadline = Date.now() + 5000
+  while (!db.prepare('SELECT cursor FROM group_rebuild WHERE cursor>0').get()) {
+    assert.ok(Date.now() < deadline, 'rebuild must release the database between batches')
+    await delay(2)
+  }
+  const generate = meteredGenerate(dir, ['new'], async () => '{}')
+  await generate('', '')
+  const summary = await rebuilding
+  assert.equal(summary.totals.calls, 257)
+  assert.equal(summary.totals.totalTokens, 768)
+  assert.deepEqual(await readUsage(dir), summary)
 })

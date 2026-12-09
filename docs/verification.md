@@ -25,7 +25,7 @@ The original 0.1.0 distribution smoke also used the official launcher to verify 
 - **8 integration tests:** production DSH Agent loop, durable worker sessions, later-session memory context, project isolation, all six tools through the actual registry, invalid tool arguments, cancellation and retry, active-worker disposal, delayed-task cleanup, successful automatic consolidation, and PTC caller/worker executor isolation.
 - **5 Web integration tests:** official Client/Host gateway operations, exact scoped snapshots and source evidence, guest and malformed-request rejection, shared UI/tool read/write behavior, Remote cleanup on unload, and activation of the actual Client factory under a plugin fiber with its declared dynamic namespace access.
 
-The distribution smoke used the official `dsh` launcher and a packed install, not just a source import. It did not modify any existing user profile. Source-level integration tests additionally run extraction and semantic review through a scripted adapter in the real Agent loop and read the persisted worker logs back through `sessionQuery`.
+The distribution smoke used the official `dsh` launcher and a packed install, not just a source import. It did not modify any existing user profile. Source-level integration tests additionally run extraction and semantic review through a scripted adapter in the real Agent loop and check that the Host session query returns only the source conversation and replay the private JSONL logs through DSH session persistence.
 
 ## Web memory page verification (0.2.0)
 
@@ -73,3 +73,8 @@ Windows and other Node versions were not executed locally. JSON revision and poi
 ## Update check verification (0.4.0)
 
 `checkForUpdate` was exercised against the live GitHub Contents API on 2026-11-12 with Node.js 26.9.0. The installed version was read from the packaged `package.json`, the public feed returned the repository manifest, and the comparison reported `error: null`. Injected `fetch` doubles covered the available, current, malformed-manifest, HTTP 403 rate-limit, and multi-feed fallback paths; the Remote contract, owner guard, strict request validation, and 30-minute owner cache are covered by the gateway test. The update banner and button were not exercised in a browser against an installed 0.4.0 build: only the Host logic and the Remote contract are established here.
+
+
+## Worker visibility in DSH Web
+
+On DSH 0.2.2-rc.5, a scripted extraction, merge and review produced three replayable private worker logs. A temporary Web profile loaded the packed plugin and the same fixture data. Chromium expanded the project in the session tree and found both ordinary conversation IDs and zero worker rows. From the source conversation, typing `@dreaming-` offered the other ordinary conversation (`dreaming-web-mention-control`) and zero worker IDs. The two controls deliberately shared the search prefix with the workers.

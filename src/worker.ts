@@ -1,12 +1,17 @@
 import { CoreError, type ResponseUsage } from './core/types.ts'
 /** Run model-only consolidation in a replayable, isolated dsh Agent session. */
 import { randomUUID } from 'node:crypto'
-import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-agent'
+import { mkdir, readdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import AgentRegistry from '@deepseek-ai/dsh-agent'
+import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { createUserMessage, lastAssistantStreamChunk, type ImageBlock } from '@deepseek-ai/dsh-llm'
-import { SessionId } from '@deepseek-ai/dsh-session'
-import type {} from '@deepseek-ai/dsh-system-prompt'
-import type {} from '@deepseek-ai/dsh-tools'
+import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { redactSecrets } from './core/security.ts'
 import type { DreamingConfig } from './config.ts'
 
@@ -17,9 +22,61 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 
+/** One private Agent loop per operation. Only the model route crosses into the Host.
+ * Web mentions enumerate the whole Host session index, including subagents.
+ */
+export class WorkerSessions {
+  private runtime?: Promise<Context>
+
+  constructor(private host: Context, private directory: string) {}
+
+  context(): Promise<Context> {
+    return this.runtime ??= this.open()
+  }
+
+  private async open(): Promise<Context> {
+    const root = join(this.directory, 'worker-sessions')
+    await mkdir(root, { recursive: true, mode: 0o700 })
+    const now = new Date()
+    const day = now.toISOString().slice(0, 10)
+    const cutoff = new Date(now.getTime() - 30 * 86400_000).toISOString().slice(0, 10)
+    for (const entry of await readdir(root, { withFileTypes: true })) {
+      if (entry.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(entry.name) && entry.name <= cutoff) {
+        await rm(join(root, entry.name), { recursive: true, force: true })
+      }
+    }
+    const ctx = new Context()
+    try {
+      // Bind dispatch to the Host's registered adapters, middleware and attachment resolver.
+      const llm = this.host.llm
+      ctx.provide('llm', {
+        resolveModelInfo: llm.resolveModelInfo.bind(llm),
+        prepareCall: llm.prepareCall.bind(llm),
+        stream: llm.stream.bind(llm),
+      })
+      await ctx.plugin(SessionStore)
+      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.plugin(SystemPrompt, {})
+      await ctx.plugin(ToolRuntime)
+      await ctx.plugin(JsonlPersistence, { root: join(root, day) })
+      await ctx.plugin(AgentRegistry)
+      await ctx.plugin(AgentLoop, { agents: [] })
+      return ctx
+    } catch (error) {
+      await ctx.fiber.dispose()
+      throw error
+    }
+  }
+
+  async [Symbol.asyncDispose]() {
+    const ctx = await this.runtime?.catch(() => undefined)
+    await ctx?.fiber.dispose()
+  }
+}
+
 /**
  * Execute one bounded model response. The production Agent loop owns logging.
- * @param ctx Plugin-owned context with an Agent factory and persistence.
+ * @param workers Operation-owned private session runtime.
  * @param config Model route and output limit.
  * @param projectRoot The already-authorized project directory.
  * @param system Consolidation instructions.
@@ -27,10 +84,12 @@ declare module '@deepseek-ai/dsh-llm' {
  * @param signal Caller and plugin lifecycle cancellation.
  * @returns The one model response, after a durable session flush.
  */
-export async function generateInSession(ctx: Context, config: DreamingConfig, projectRoot: string, system: string, payload: string, signal: AbortSignal, images: ImageBlock[] = [], onResponse?: (usage: ResponseUsage) => void): Promise<string> {
+export async function generateInSession(workers: WorkerSessions, config: DreamingConfig, projectRoot: string, system: string, payload: string, signal: AbortSignal, images: ImageBlock[] = [], onResponse?: (usage: ResponseUsage) => void): Promise<string> {
   signal.throwIfAborted()
   // Each isolated response gets its own deadline; batches and concurrent workers do not share it.
   signal = AbortSignal.any([signal, AbortSignal.timeout(config.runTimeoutSeconds * 1000)])
+  const ctx = await workers.context()
+  signal.throwIfAborted()
   const model = await ctx.llm.resolveModelInfo(config.provider, config.model, signal)
   const effort = model.reasoning?.efforts.find(option => option.id === config.reasoningEffort)
   if (!effort && (model.reasoning || config.reasoningEffort !== 'off')) {
@@ -65,7 +124,7 @@ export async function generateInSession(ctx: Context, config: DreamingConfig, pr
     // This dedicated Agent receives exactly one input and is never exposed for reuse.
     await agent.whenIdle()
     signal.throwIfAborted()
-    const { events } = await ctx.sessionQuery.readSession(agent.id)
+    const events = agent.session.snapshotEvents()
     const end = events.findLast(event => event.type === 'turn/end')
     const reason = end?.data.reason
     if (reason?.kind === 'error') {
@@ -88,7 +147,7 @@ export async function generateInSession(ctx: Context, config: DreamingConfig, pr
   } finally {
     signal.removeEventListener('abort', cancel)
     try {
-      const events = onResponse ? (await ctx.sessionQuery.readSession(agent.id)).events : []
+      const events = onResponse ? agent.session.snapshotEvents() : []
       for (const event of events) {
         if (event.type !== 'assistant/message' && event.type !== 'assistant/attempt') continue
         const usage = event.type === 'assistant/message' ? event.data.usage : lastAssistantStreamChunk(event.data.stream, 'usage')?.usage
