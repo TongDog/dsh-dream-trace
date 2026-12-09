@@ -9,9 +9,13 @@ import { agentFacts, CoreError, type WikiPage, type VisibleFact } from './types.
 export interface RecallView { wiki?: WikiPage[]; revision: number; facts: VisibleFact[]; hiddenMemoryIds?: string[] }
 
 /** Compose only for recall. Consolidation, history and mutations always use the source store. */
-export async function recallView(store: MemoryStore, enabled: Iterable<MemoryStore>): Promise<RecallView> {
+export async function recallView(store: MemoryStore, enabled: Iterable<MemoryStore>, onSiblingError?: (store: MemoryStore, error: unknown) => void): Promise<RecallView> {
   const siblings = [...enabled].filter(other => other !== store)
-  const [local, shared] = await Promise.all([store.read(), Promise.all(siblings.map(other => other.sharedFacts()))])
+  const [local, shared] = await Promise.all([store.read(), Promise.all(siblings.map(other => other.sharedFacts().catch(error => {
+    if (!onSiblingError) throw error
+    onSiblingError(other, error)
+    return []
+  })))])
   return { wiki: local.wiki, revision: local.revision, hiddenMemoryIds: local.hiddenMemoryIds, facts: [...local.facts, ...shared.flat()] }
 }
 
@@ -35,8 +39,8 @@ export function readMemory(state: RecallView, id: string): VisibleFact {
  */
 export function searchMemory(state: RecallView, query: string, limit: number): VisibleFact[] {
   if (!Number.isSafeInteger(limit) || limit < 1) throw new TypeError('Invalid search limit')
-  const words = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean)
-  return agentFacts(state).filter(fact => fact.status !== 'stale').map(fact => ({ fact, score: words.reduce((sum, word) => sum + Number(`${fact.title} ${fact.content}`.toLocaleLowerCase().includes(word)), 0) }))
+  const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
+  return agentFacts(state).filter(fact => fact.status !== 'stale').map(fact => ({ fact, score: words.reduce((sum, word) => sum + Number(`${fact.title} ${fact.content}`.toLowerCase().includes(word)), 0) }))
     .filter(item => words.length === 0 || item.score > 0).sort((a, b) => b.score - a.score || priority(a.fact, b.fact)).slice(0, limit).map(item => structuredClone(item.fact))
 }
 

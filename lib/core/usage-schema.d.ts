@@ -18,6 +18,7 @@ export declare const usageSummarySchema: z.ZodObject<{
         cachedTokens: z.ZodNumber;
         reasoningTokens: z.ZodNumber;
     }, z.core.$strip>;
+    incomplete: z.ZodOptional<z.ZodBoolean>;
     groups: z.ZodArray<z.ZodObject<{
         calls: z.ZodNumber;
         unknownCalls: z.ZodNumber;

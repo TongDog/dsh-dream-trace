@@ -173,19 +173,19 @@ test('the bridge rejects guest users, path substitution, unknown fields, and mal
     failure(await ui.setVisibility({ projectRoot: f.projectRoot, id: 'first', visible: false, expectedRevision: 1 }), 'dreaming/forbidden')
     failure(await ui.setLevel({ projectRoot: f.projectRoot, id: 'first', level: 1, expectedRevision: 1 }), 'dreaming/forbidden')
     failure(await ui.snapshot({ projectRoot: f.projectRoot }), 'dreaming/forbidden')
-    failure(await ui.forget({ projectRoot: f.projectRoot, id: 'first' }), 'dreaming/forbidden')
+    failure(await ui.forget({ projectRoot: f.projectRoot, id: 'first', expectedRevision: 1 }), 'dreaming/forbidden')
     f.setPeer({ kind: 'owner' })
     for (const projectRoot of ['/', `${f.projectRoot}/..`, `${f.projectRoot}/`, `${f.projectRoot}-sibling`, f.store.directory]) {
       failure(await ui.runLog({ projectRoot }), 'dreaming/project-not-enabled')
       failure(await ui.snapshot({ projectRoot }), 'dreaming/project-not-enabled')
-      failure(await ui.forget({ projectRoot, id: 'first' }), 'dreaming/project-not-enabled')
+      failure(await ui.forget({ projectRoot, id: 'first', expectedRevision: 1 }), 'dreaming/project-not-enabled')
     }
     failure(await ui.rollback({ projectRoot: f.projectRoot, revision: -1 }), 'gateway/input-invalid')
     failure(await ui.rollback({ projectRoot: f.projectRoot, revision: 1.5 }), 'gateway/input-invalid')
-    failure(await ui.forget({ projectRoot: f.projectRoot, id: '' }), 'gateway/input-invalid')
+    failure(await ui.forget({ projectRoot: f.projectRoot, id: '', expectedRevision: 1 }), 'gateway/input-invalid')
     failure(await ui.snapshot({ projectRoot: f.projectRoot, storageDirectory: '/tmp' } as { projectRoot: string }), 'gateway/input-invalid')
     const cancelled = AbortSignal.abort(new Error('User cancelled the operation.'))
-    failure(await ui.forget({ projectRoot: f.projectRoot, id: 'first' }, cancelled), 'gateway/cancelled')
+    failure(await ui.forget({ projectRoot: f.projectRoot, id: 'first', expectedRevision: 1 }, cancelled), 'gateway/cancelled')
     assert.equal((await f.store.read()).revision, 1)
     assert.equal((await f.store.read()).facts.length, 3)
   } finally { await f.close() }
@@ -234,7 +234,7 @@ test('UI and registered model tools share read, run, forget and rollback semanti
     const toolRun = await f.tool('dream_run', {})
     assert.equal(toolRun.isError, false)
     assert.deepEqual(value(await ui.run(request)), toolRun.value, 'empty evidence must have the same no-op consolidation result')
-    const removed = value(await ui.forget({ ...request, id: 'first' }))
+    const removed = value(await ui.forget({ ...request, id: 'first', expectedRevision: 1 }))
     assert.equal(removed.revision, 2)
     const missingViaTool = await f.tool('memory_read', { id: 'first' })
     assert.equal(missingViaTool.isError, true)
@@ -318,6 +318,7 @@ test('level changes through the UI and dsh tools share only the approved record 
   try {
     const ui = f.client.remote.dreamingUi
     const request = { projectRoot: f.projectRoot, id: 'first', level: 1 as const, expectedRevision: 1 }
+    assert.equal((await f.tool('memory_set_level', { id: 'first', level: 1, expectedRevision: 1 })).isError, true)
     assert.equal((await ui.setLevel(request)).ok, true)
     const other = { projectRoot: f.secondRoot }
     const visible = value(await ui.snapshot(other)).memories
@@ -329,8 +330,9 @@ test('level changes through the UI and dsh tools share only the approved record 
     assert.doesNotMatch(JSON.stringify(visible), /original-conversation|Test command second/)
     assert.deepEqual(value(await ui.read({ ...other, id: shared.id })), shared)
     assert.deepEqual(value(await ui.search({ ...other, query: 'npm' })), visible)
-    failure(await ui.forget({ ...other, id: shared.id }), 'dreaming/operation-failed')
+    failure(await ui.forget({ ...other, id: shared.id, expectedRevision: 1 }), 'dreaming/operation-failed')
     assert.equal((await f.tool('memory_set_level', { id: 'first', level: 5 })).isError, false)
+    assert.equal((await f.tool('dream_rollback', { revision: 2 })).isError, true)
     assert.deepEqual(value(await ui.snapshot(other)).memories, [])
     assert.equal(value(await ui.read({ projectRoot: f.projectRoot, id: 'first' })).level, 5)
   } finally { await f.close() }
@@ -399,7 +401,7 @@ test('wiki pages use live sources, repair pending links without transcripts, and
     const source = changed.memories.find(fact => fact.id === changed.wiki[0].sourceIds[0])!
     assert.equal(source.content, 'Run pnpm test.')
     assert.equal(source.sources[0].quote, 'Run pnpm test.')
-    value(await f.client.remote.dreamingUi.forget({ ...root, id: 'first' }))
+    value(await f.client.remote.dreamingUi.forget({ ...root, id: 'first', expectedRevision: changed.revision }))
     assert.deepEqual((await snapshot()).wiki, [{ ...commands, links: [] }])
     const restored = value(await f.client.remote.dreamingUi.rollback({ ...root, revision: second.revision }))
     const after = await snapshot()
@@ -439,4 +441,90 @@ test('project settings and selection use validated owner-only remote contracts',
     failure(await ui.conversations(request), 'dreaming/forbidden')
     failure(await ui.saveSettings({ ...request, settings }), 'dreaming/forbidden')
   } finally { await f.close() }
+})
+
+test('desktop start returns before collection, survives disconnect and cancels only the identified run', { timeout: 15000 }, async t => {
+  const f = await fixture()
+  t.after(f.close)
+  const ui = f.client.remote.dreamingUi
+  const request = { projectRoot: f.projectRoot }
+  const query = f.host.sessionQuery
+  const listSessions = query.listSessions.bind(query)
+  for (const cancel of [false, true]) {
+    let markEntered!: (signal: AbortSignal) => void
+    let resume!: () => void
+    const entered = new Promise<AbortSignal>(resolve => { markEntered = resolve })
+    const release = new Promise<void>(resolve => { resume = resolve })
+    const gate = t.mock.method(query, 'listSessions', async (signal: AbortSignal) => {
+      markEntered(signal)
+      await release
+      signal.throwIfAborted()
+      return listSessions(signal)
+    })
+    try {
+      const transport = new AbortController()
+      const { runId } = value(await ui.startRun(request, transport.signal))
+      const signal = await entered
+      transport.abort()
+      assert.equal(signal.aborted, false)
+      assert.equal(value(await ui.snapshot(request)).activeRunId, runId)
+      failure(await ui.startRun(request), 'dreaming/operation-failed')
+      assert.equal(value(await ui.cancelRun({ ...request, runId: 'stale' })), false)
+      assert.equal(signal.aborted, false)
+      if (cancel) {
+        assert.equal(value(await ui.cancelRun({ ...request, runId })), true)
+        assert.equal(signal.aborted, true)
+      }
+    } finally {
+      resume()
+      gate.mock.restore()
+    }
+    while (value(await ui.status(request)).running) await new Promise(resolve => setTimeout(resolve, 5))
+    assert.equal(value(await ui.runLog(request))?.entries.at(-1)?.stage, cancel ? 'cancelled' : 'done')
+    assert.equal(Boolean(value(await ui.snapshot(request)).runResult), !cancel)
+  }
+})
+
+test('Wiki normalizes model page IDs and links together, preserving revisions on ambiguous or invalid output', async t => {
+  const f = await fixture()
+  t.after(f.close)
+  const { organizeWiki } = await import('../src/core/wiki.ts')
+  const publish = (response: string) => organizeWiki(f.store, { maxInputChars: 60000, maxProposalChars: 12000 }, async () => response)
+  const topics = [
+    { id: 'dataset', title: 'Dataset', sourceIds: ['first'], links: ['server', 'zy_visint-ssd'] },
+    { id: 'server', title: 'Server', sourceIds: ['second'], links: ['dataset', 'zy_visint-ssd'] },
+    { id: 'zy_visint-ssd', title: 'SSD', sourceIds: ['first'], links: ['dataset', 'server'] },
+  ]
+  const saved = await publish(JSON.stringify(topics))
+  const snapshot = value(await f.client.remote.dreamingUi.snapshot({ projectRoot: f.projectRoot }))
+  assert.equal(snapshot.wiki[2].id, 'zy-visint-ssd')
+  assert.deepEqual(snapshot.wiki.slice(0, 2).map(p => p.links[1]), ['zy-visint-ssd', 'zy-visint-ssd'])
+  assert.equal((await publish(JSON.stringify(topics))).revision, saved.revision)
+  for (const response of ['invalid JSON', JSON.stringify([{ ...topics[0], links: ['bad/path'] }]),
+    JSON.stringify([{ ...topics[2], title: 'Unrelated' }]), JSON.stringify([...topics, { ...topics[2], id: 'zy-visint-ssd' }])]) {
+    await assert.rejects(publish(response), { code: 'INVALID_PROPOSAL' })
+    assert.deepEqual(await f.store.read(), saved)
+  }
+})
+
+test('owner change notifications deliver new log entries, reject stale deletion, and link audit to the committed hash', async t => {
+  const f = await fixture()
+  t.after(f.close)
+  const ui = f.client.remote.dreamingUi
+  const root = { projectRoot: f.projectRoot }
+  const initial = value(await ui.changes(root))
+  const next = ui.changes({ ...root, after: initial.version })
+  value(await ui.setVisibility({ ...root, id: 'first', visible: false, expectedRevision: 1 }))
+  const changed = value(await next)
+  assert.notEqual(changed.snapshot, initial.snapshot)
+  failure(await ui.forget({ ...root, id: 'first', expectedRevision: 1 }), 'dreaming/operation-failed')
+  const pointer = JSON.parse(await readFile(join(f.store.directory, 'current.json'), 'utf8'))
+  const decision = JSON.parse(await readFile(join(f.store.directory, 'decisions', pointer.revision + '-' + pointer.hash + '.json'), 'utf8'))
+  assert.equal(decision.actor, 'owner')
+  assert.equal(decision.action, 'visibility')
+  value(await ui.run(root))
+  const logged = value(await ui.changes(root))
+  assert.ok(logged.run && logged.log)
+  const delta = value(await ui.changes({ ...root, run: logged.run, entries: logged.log.entries.length, turns: logged.log.turns.length }))
+  assert.deepEqual(delta.log, { entries: [], turns: [] })
 })

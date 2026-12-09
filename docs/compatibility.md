@@ -1,6 +1,6 @@
 # DeepSeek Harness compatibility
 
-This development build targets DeepSeek Harness 0.2.2-rc.1 through 0.2.2-rc.5 and Node.js 24.9.0 or newer. The package declares the same bounded SemVer range for engines.dsh and the shared DSH peers. Development dependencies pin rc.5.
+This development build targets DeepSeek Harness `>=0.2.2-rc.1 <0.3.0-0` and Node.js 24.9.0 or newer. The package declares the same bounded SemVer range for engines.dsh and the shared DSH peers. Development dependencies pin rc.5.
 
 ## Package and activation
 
@@ -20,7 +20,7 @@ Every Remote operation checks that the invocation principal is the Harness owner
 
 The snapshot includes retired records for visual inspection. The default page filter, model-facing search, and injected index exclude them. Browser search filters the selected project's loaded snapshot by title, content, and evidence quotation. No client-side copy becomes authoritative memory.
 
-The Memory page also exposes an owner-only update check. It reads the installed version from the packaged manifest, tries public manifest feeds in order (GitHub Contents API, then raw.githubusercontent.com, then the npm registry once the package is published), and compares semantic versions without throwing on network failure. Results are cached for 30 minutes per Host process; a forced check bypasses the cache. Only the public manifest is fetched: no project, session, or memory data leaves the Host. The check never rewrites the installed dependency. A pinned GitHub commit install must be reinstalled from a new tarball, while a registry install can use dsh's own plugin manager update path.
+The Memory page also exposes an owner-only update check. It reads the installed version from the packaged manifest, tries public manifest feeds in order (GitHub Contents API, then raw.githubusercontent.com, then the npm registry once the package is published), and compares semantic versions without throwing on network failure. Successful results are cached for 30 minutes and failures for one minute per Host process; a forced check bypasses the cache. Only the public manifest is fetched: no project, session, or memory data leaves the Host. The check never rewrites the installed dependency. A pinned GitHub commit install must be reinstalled from a new tarball, while a registry install can use dsh's own plugin manager update path.
 
 ## Runtime obligations
 

@@ -63,7 +63,7 @@ window.__ModuleLoader__.load({
         { label: t('usage.promptTokens'), value: totals.promptTokens },
         { label: t('usage.completionTokens'), value: totals.completionTokens },
       ] : rows.map(row => ({ label: row.sessionIds.length === 1 ? row.sessionIds[0] : t('usage.shared') + ' · ' + row.sessionIds.join(', '), value: row.totalTokens }));
-      const colors = ['#5b8ff9', '#61bda8', '#f6bd16', '#7262fd', '#e8684a', '#6dc8ec'];
+      const colors = ['chart-messages', 'state-success-primary', 'chart-tools', 'state-warn-primary', 'chart-system', 'state-error-primary'].map(token => `var(--dsw-alias-${token})`);
       const sum = parts.reduce((value, part) => value + part.value, 0);
       let offset = 0;
       const segments = parts.map((part, i) => { const start = offset; offset += sum ? part.value / sum * 100 : 0; return `${colors[i % colors.length]} ${start}% ${offset}%`; });
@@ -75,42 +75,18 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dreaming-stats' }, ...fields.map(field => h('div', { className: 'dreaming-stat', key: field }, h('span', null, t('usage.' + field)), h('strong', null, totals[field].toLocaleString())))),
         !totals.calls && h('p', { className: 'dreaming-empty' }, t('usage.empty')),
         sum > 0 && h('div', { className: 'dreaming-row', style: { flexWrap: 'wrap', alignItems: 'flex-start' } },
-          h('div', { role: 'img', 'aria-label': t('usage.chart'), style: { width: 180, height: 180, flexShrink: 0, borderRadius: '50%', background: `conic-gradient(${segments.join(',')})` } }),
+          h('div', { role: 'img', 'aria-label': t('usage.chart'), style: { width: 180, height: 180, flexShrink: 0, borderRadius: '50%', background: segments.length === 1 ? colors[0] : `conic-gradient(${segments.join(',')})` } }),
           h('ul', { style: { overflowWrap: 'anywhere', flex: 1, minWidth: 200 } }, ...parts.map((part, i) => h('li', { key: i },
             h('span', { 'aria-hidden': true, style: { display: 'inline-block', width: 10, height: 10, marginRight: 8, background: colors[i % colors.length] } }),
             `${part.label}: ${part.value.toLocaleString()} (${(part.value / sum * 100).toFixed(1)}%)`)))))
     }
-    function RunLog({ project, t, call, busy }) {
-      const [log, setLog] = useState(undefined);
-      const [error, setError] = useState('');
-      useEffect(() => {
-        let disposed = false;
-        let timer;
-        async function poll() {
-          let delay = 1000;
-          try {
-            const value = await call('runLog', { projectRoot: project });
-            if (disposed) return;
-            setLog(value);
-            setError('');
-            if (!busy && (!value || ['done', 'failed', 'cancelled'].includes(value.entries.at(-1)?.stage))) delay = 3000;
-          } catch (e) {
-            if (disposed) return;
-            setError(e?.message || String(e));
-            delay = 3000;
-          }
-          timer = setTimeout(poll, delay);
-        }
-        void poll();
-        return () => { disposed = true; clearTimeout(timer); };
-      }, [project, call, busy]);
+    function RunLog({ log, t }) {
       const latest = log?.entries.at(-1);
       const label = item => `${item.session} · Turn ${item.turn}`;
       const stepText = item => [t(`stage.${item.stage}`), item.index && `${item.index}/${item.total}`, item.target && label(item.target), ...(item.skippedItems || [])].filter(Boolean).join(' · ');
       const turnStages = new Map();
       for (const entry of log?.entries ?? []) if (entry.target) turnStages.set(label(entry.target), entry.stage);
       return h('section', { className: 'dreaming-run-log', 'aria-label': t('runLog') },
-        error && h('p', { className: 'dreaming-error', role: 'alert' }, error),
         latest ? h(React.Fragment, null,
           h('h3', { role: 'status' }, stepText(latest)),
           h('p', { className: 'dreaming-caption dreaming-muted' }, `${t('reviewTurns')} · ${log.turns.length}`),
@@ -189,7 +165,17 @@ window.__ModuleLoader__.load({
         ...['verify', 'allowImageReview'].map(key => h('label', { key, className: 'dreaming-access' }, t('setting.' + key), h('input', { type: 'checkbox', disabled, checked: draft[key], onChange: event => setDraft(previous => ({ ...previous, [key]: event.target.checked })) }))),
         h('button', { type: 'submit', className: 'dreaming-button primary', disabled }, t('saveSettings')));
     }
+    function RunOutcome({ result, t }) {
+      const total = result.created + result.updated + result.retired;
+      const summary = total
+        ? `${t('runChanges')} ${total} · ${t('created')} ${result.created} · ${t('updated')} ${result.updated} · ${t('retired')} ${result.retired}`
+        : t('noRunChanges');
+      return h('div', { role: 'status', className: 'dreaming-small' }, summary, result.deferred && ` · ${t('selectionDeferred')}`);
+    }
     function Page({ t, api }) {
+      const [problems, setProblems] = useState([]);
+      const [turnLog, setTurnLog] = useState(null);
+      const [connectionError, setConnectionError] = useState('');
       const [projects, setProjects] = useState(null);
       const [project, setProject] = useState('');
       const [snapshot, setSnapshot] = useState(null);
@@ -204,7 +190,8 @@ window.__ModuleLoader__.load({
       const [loading, setLoading] = useState(false);
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState('');
-      const [notice, setNotice] = useState(null);
+      const [wikiError, setWikiError] = useState('');
+      const [actionNotice, setNotice] = useState(null);
       const [confirmation, setConfirmation] = useState(null);
       const [choosingSessions, setChoosingSessions] = useState(false);
       const [update, setUpdate] = useState(null);
@@ -240,19 +227,23 @@ window.__ModuleLoader__.load({
           if (alive.current) setUpdateBusy(false);
         }
       }, [call]);
-      const load = useCallback(async (root, { background = false, clearError = !background } = {}) => {
+      const load = useCallback(async (root, { background = false, clearError = !background, propagate = false } = {}) => {
         if (!root) return;
         const requestVersion = ++version.current;
         setLoading(!background);
         if (clearError) setError('');
         try {
           const value = await call('snapshot', { projectRoot: root });
-          if (!alive.current || requestVersion !== version.current) return;
+          if (!alive.current || requestVersion !== version.current) return false;
+          setConnectionError('');
           setSnapshot(value);
           setConfirmation(null);
           setSelected(old => value.memories.some(f => f.id === old) ? old : value.memories.find(f => f.status !== 'stale')?.id || value.memories[0]?.id || '');
+          return true;
         } catch (e) {
-          if (alive.current && requestVersion === version.current) setError(friendlyError(e));
+          if (alive.current && requestVersion === version.current) setConnectionError(friendlyError(e));
+          if (propagate) throw e;
+          return false;
         } finally {
           if (alive.current && requestVersion === version.current) setLoading(false);
         }
@@ -260,8 +251,9 @@ window.__ModuleLoader__.load({
       const loadProjects = useCallback(async () => {
         setError('');
         try {
-          const roots = await call('projects');
+          const [roots, diagnostics] = await Promise.all([call('projects'), call('diagnostics')]);
           if (!alive.current) return;
+          setProblems(diagnostics);
           setProjects(roots);
           setProject(old => roots.includes(old) ? old : roots[0] || '');
         } catch (e) { if (alive.current) setError(friendlyError(e)); }
@@ -277,34 +269,78 @@ window.__ModuleLoader__.load({
         setSnapshot(null);
         setChoosingSessions(false);
         setPageId('');
+        setWikiError('');
         setSelected('');
         setConfirmation(null);
         setNotice(null);
         setQuery('');
         setLevelFilter(0);
         setPausedOnly(false);
-        void load(project);
-      }, [project, load]);
+      }, [project]);
       useEffect(() => {
-        if (loading || (busy !== 'run' && !snapshot?.running)) return;
-        const timer = setTimeout(() => void load(project, { background: true }), 2000);
-        return () => clearTimeout(timer);
-      }, [snapshot, busy, loading, project, load]);
+        if (!project) return;
+        const controller = new AbortController();
+        let timer, after, snapshotToken, run, log;
+        setTurnLog(null);
+        async function listen() {
+          while (!controller.signal.aborted) {
+            try {
+              const result = await call('changes', { projectRoot: project, after, run, turns: log?.turns.length || 0, entries: log?.entries.length || 0 }, controller.signal);
+              if (controller.signal.aborted) return;
+              if (run !== result.run) log = null;
+              run = result.run;
+              if (result.log && (!log || result.log.entries.length || result.log.turns.length)) {
+                log = { entries: (log?.entries || []).concat(result.log.entries), turns: (log?.turns || []).concat(result.log.turns) };
+                setTurnLog(log);
+              } else if (!result.log) { log = null; setTurnLog(null); }
+              if (snapshotToken !== result.snapshot) {
+                if (!await load(project, { background: true, propagate: true })) continue;
+                const diagnostics = await call('diagnostics');
+                if (!controller.signal.aborted) setProblems(diagnostics);
+              }
+              after = result.version;
+              snapshotToken = result.snapshot;
+            } catch (e) {
+              if (controller.signal.aborted) return;
+              setConnectionError(friendlyError(e));
+              after = snapshotToken = undefined;
+              timer = setTimeout(listen, 3000);
+              return;
+            }
+          }
+        }
+        void listen();
+        return () => { controller.abort(); clearTimeout(timer); };
+      }, [project, load, call, friendlyError]);
+      async function moreHistory() {
+        const root = project, offset = snapshot?.moreHistory, revision = snapshot?.revision;
+        if (offset == null) return;
+        try {
+          const page = await call('history', { projectRoot: root, offset, expectedRevision: revision });
+          if (currentProject.current === root) setSnapshot(old => old?.revision === revision && old.moreHistory === offset ?
+            { ...old, revisions: old.revisions.concat(page.items), moreHistory: page.next, historyWarning: page.warning } : old);
+        } catch (e) { if (currentProject.current === root) setError(friendlyError(e)); }
+      }
       async function act(method, extra = {}) {
         if (busy || !project) return;
         const root = project;
         setBusy(method);
-        if (method === 'run') setSnapshot(previous => previous && { ...previous, runLog: [] });
+        setWikiError('');
+        if (method === 'run') setSnapshot(previous => previous && { ...previous, runResult: undefined, runLog: [] });
         if (method === 'run') setTab('runLog');
         setError('');
         setNotice(null);
         setConfirmation(null);
         try {
-          const value = await call(method, { projectRoot: root, ...extra });
+          const value = await call(method === 'run' ? 'startRun' : method, { projectRoot: root, ...extra });
           if (!alive.current || currentProject.current !== root) return;
-          setNotice({ method, value });
+          if (method === 'run') setSnapshot(previous => previous && { ...previous, running: true, activeRunId: value.runId, runResult: undefined });
+          else if (method !== 'cancelRun') setNotice({ method, value });
         } catch (e) {
-          if (alive.current && currentProject.current === root) setError(friendlyError(e));
+          if (alive.current && currentProject.current === root) {
+            if (method === 'organizeWiki') setWikiError(friendlyError(e));
+            else setError(friendlyError(e));
+          }
         } finally {
           if (alive.current && currentProject.current === root) {
             // Read even after failure: a disconnected response can hide a committed revision.
@@ -313,8 +349,10 @@ window.__ModuleLoader__.load({
           }
         }
       }
+      const notice = actionNotice;
       const log = snapshot?.runLog || [];
       const last = log.at(-1);
+      const runDetail = entry => entry.errorCode === 'ACCOUNT_QUOTA' ? t('insufficientBalance') : entry.detail;
       const stageOrder = ['collect', 'extract', 'validate', 'review', 'save', 'done'];
       const position = last?.stage === 'unchanged' ? stageOrder.length :
         Math.max(0, ...log.map(entry => stageOrder.indexOf(entry.stage) + 1));
@@ -324,7 +362,7 @@ window.__ModuleLoader__.load({
       const empty = (title, body) => h('div', { className: 'dreaming-empty' }, h(Icon, { size: 34 }), h('strong', null, title), h('p', null, body));
       const all = snapshot?.memories || [];
       const hidden = new Set(snapshot?.hiddenMemoryIds);
-      const filtered = all.filter(f => (!pausedOnly || hidden.has(f.id)) && (!levelFilter || f.level === levelFilter) && (category === 'all' || f.category === category) && (status === 'all' || status === 'active' ? status === 'all' || f.status !== 'stale' : f.status === status) && (!query.trim() || `${f.title}\n${f.summary || ''}\n${f.content}\n${f.sources.map(s => s.quote).join('\n')}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))).sort((a,b) => a.level - b.level || b.updatedAt.localeCompare(a.updatedAt));
+      const filtered = all.filter(f => (!pausedOnly || hidden.has(f.id)) && (!levelFilter || f.level === levelFilter) && (category === 'all' || f.category === category) && (status === 'all' || status === 'active' ? status === 'all' || f.status !== 'stale' : f.status === status) && (!query.trim() || `${f.title}\n${f.summary || ''}\n${f.content}\n${f.sources.map(s => s.quote).join('\n')}`.toLowerCase().includes(query.trim().toLowerCase()))).sort((a,b) => a.level - b.level || b.updatedAt.localeCompare(a.updatedAt));
       const fact = filtered.find(f => f.id === selected) || filtered[0];
       const pages = snapshot?.wiki || [];
       const page = pages.find(item => item.id === pageId) || pages[0];
@@ -333,7 +371,7 @@ window.__ModuleLoader__.load({
         setSelected(id); setTab('memories');
       }
       const summary = fact && summaryOf(fact);
-      const locked = busy || loading || snapshot?.running || Boolean(error);
+      const locked = busy || loading || Boolean(connectionError);
       const renderConfirm = () => confirmation && h('div', { className: 'dreaming-confirm', role: 'alert' },
         h('strong', null, confirmation.method === 'setLevel' ? t('shareTitle') : confirmation.method === 'forget' ? t('confirmForgetTitle') : `${t('confirmRollbackTitle')} #${confirmation.args.revision}`),
         h('p', { className: 'dreaming-small dreaming-muted' }, t(confirmation.method === 'setLevel' ? 'shareBody' : confirmation.method === 'forget' ? 'confirmForgetBody' : 'confirmRollbackBody')),
@@ -346,7 +384,8 @@ window.__ModuleLoader__.load({
             update?.currentVersion && h('span', { className: 'dreaming-version' }, `v${update.currentVersion}`),
             button(updateBusy ? t('checking') : t('checkUpdate'), () => void checkUpdate(true), { disabled: updateBusy }),
             button(loading ? t('loading') : t('refresh'), () => void (project ? load(project) : loadProjects()), { disabled: busy || loading }),
-            button(busy || snapshot?.running ? t('running') : t('dream'), () => setChoosingSessions(true), { className: 'dreaming-button primary', disabled: !project || !snapshot || locked }))),
+            snapshot?.activeRunId && button(t('cancelRun'), () => void act('cancelRun', { runId: snapshot.activeRunId }), { disabled: Boolean(busy) }),
+            button(busy || snapshot?.running ? t('running') : t('dream'), () => setChoosingSessions(true), { className: 'dreaming-button primary', disabled: !project || !snapshot || locked || snapshot.running }))),
         update?.updateAvailable && !updateDismissed && h('div', { role: 'status', className: 'dreaming-message dreaming-update' },
           h('div', null,
             h('strong', null, t('updateAvailable')),
@@ -357,25 +396,26 @@ window.__ModuleLoader__.load({
         update?.error && update.manual && h('p', { role: 'status', className: 'dreaming-small dreaming-muted dreaming-update-note' }, `${t('updateCheckFailed')}: ${update.error}`),
         update?.manual && !update.error && !update.updateAvailable && h('p', { role: 'status', className: 'dreaming-small dreaming-muted' }, t('updateCurrent')),
         error && h('div', { role: 'alert', className: 'dreaming-message dreaming-error' }, error),
-        notice && h('div', { role: 'status', className: 'dreaming-message' }, notice.method === 'run'
-          ? `${t('dreamDone')} ${t('processedSessions')}: ${notice.value.processedSessions} · ${t('created')}: ${notice.value.created} · ${t('updated')}: ${notice.value.updated} · ${t('retired')}: ${notice.value.retired}${notice.value.unchanged ? ` · ${t('unchanged')}` : ''}${notice.value.deferred ? ` · ${t('selectionDeferred')}` : ''}`
-          : notice.method === 'saveSettings' ? t('settingsSaved') : `${t(notice.method === 'organizeWiki' ? 'wikiDone' : notice.method === 'setVisibility' ? 'visibilitySaved' : notice.method === 'setLevel' ? 'levelChanged' : notice.method === 'forget' ? 'forgotten' : 'rolledBack')} #${notice.value.revision}`),
+        notice && h('div', { role: 'status', className: 'dreaming-message' }, notice.method === 'saveSettings' ? t('settingsSaved') : `${t(notice.method === 'organizeWiki' ? 'wikiDone' : notice.method === 'setVisibility' ? 'visibilitySaved' : notice.method === 'setLevel' ? 'levelChanged' : notice.method === 'forget' ? 'forgotten' : 'rolledBack')} #${notice.value.revision}`),
+        connectionError && h('div', { role: 'alert', className: 'dreaming-message dreaming-error' }, connectionError),
+        ...problems.map(problem => h('p', { className: 'dreaming-error', key: problem.root }, problem.root + ' · ' + problem.message)),
         projects === null && !error && h('p', { role: 'status', className: 'dreaming-muted' }, t('loading')),
         projects?.length === 0 && empty(t('noProjects'), t('configureProjects')),
         projects?.length > 0 && h('label', { className: 'dreaming-field dreaming-project' }, h('span', { className: 'dreaming-small dreaming-muted' }, t('project')), h('select', { className: 'dreaming-select', value: project, title: project, disabled: busy, onChange: e => setProject(e.target.value) }, projects.map(root => h('option', { key: root, value: root }, `${root.split(/[\\/]/).filter(Boolean).pop()} — ${root}`)))),
         choosingSessions && project && h(SessionPicker, { key: project, project, call, t, disabled: Boolean(busy || snapshot?.running), onCancel: () => setChoosingSessions(false), onStart: sessionIds => { setChoosingSessions(false); void act('run', { sessionIds }); } }),
         snapshot && h(React.Fragment, null,
-          (last || busy === 'run') && h('section', { className: 'dreaming-message' },
+          (tab !== 'wiki' || snapshot.running) && (last || busy === 'run') && h('section', { className: 'dreaming-message' },
             h('strong', null, t('runLog')),
-            h('div', { role: 'status', className: last?.stage === 'failed' ? 'dreaming-error' : '' }, last ? t('runStage.' + last.stage) : t('running')),
+            h('div', { role: 'status', className: last?.stage === 'failed' ? 'dreaming-error' : '' }, last ? t('runStage.' + last.stage) : t('running'), last?.errorCode === 'ACCOUNT_QUOTA' && ' · ' + runDetail(last)),
             h('progress', { max: stageOrder.length, value: last ? position : undefined, 'aria-label': t('runLog'), style: { width: '100%' } }),
+            !snapshot.running && snapshot.runResult && h(RunOutcome, { result: snapshot.runResult, t }),
             last && h('details', null, h('summary', null, t('runSteps')),
               h('ol', null, log.map((entry, i) => h('li', { key: i },
-                new Date(entry.at).toLocaleTimeString(), ' · ', t('runStage.' + entry.stage), entry.detail && ' · ' + entry.detail))))),
+                new Date(entry.at).toLocaleTimeString(), ' · ', t('runStage.' + entry.stage), runDetail(entry) && ' · ' + runDetail(entry)))))),
           h('div', { className: 'dreaming-stats' },
             ...[['activeCount', all.filter(f => f.status !== 'stale').length], ['supportedCount', all.filter(f => f.status === 'supported').length], ['uncertainCount', all.filter(f => f.status === 'uncertain').length], ['revision', `#${snapshot.revision}`]].map(([label, count]) => h('div', { className: 'dreaming-stat', key: label }, h('span', null, t(label)), h('strong', null, count)))),
           h('div', { className: 'dreaming-tabs', 'aria-label': t('views') }, ...['memories', 'wiki', 'runLog', 'usage', 'settings', 'history'].map(value => h('button', { type: 'button', key: value, className: 'dreaming-tab', 'aria-pressed': tab === value, onClick: () => { setTab(value); setConfirmation(null); } }, t(value)))),
-          tab === 'settings' ? snapshot.settings && h(RunSettings, { key: project, settings: snapshot.settings, t, disabled: Boolean(busy || loading || snapshot.running), onSave: settings => void act('saveSettings', { settings }) }) : tab === 'usage' ? h(UsageStats, { key: project, usage: snapshot.usage, t }) : tab === 'runLog' ? h(RunLog, { key: project, project, t, call, busy }) : tab === 'memories' ? h('div', { className: 'dreaming-workspace' },
+          tab === 'settings' ? snapshot.settings && h(RunSettings, { key: project, settings: snapshot.settings, t, disabled: Boolean(busy || loading || snapshot.running), onSave: settings => void act('saveSettings', { settings }) }) : tab === 'usage' ? h(UsageStats, { key: project, usage: snapshot.usage, t }) : tab === 'runLog' ? h(RunLog, { key: project, log: turnLog, t }) : tab === 'memories' ? h('div', { className: 'dreaming-workspace' },
             h('div', null,
               h('div', { className: 'dreaming-filters' },
                 h('input', { type: 'search', className: 'dreaming-search', value: query, onChange: e => setQuery(e.target.value), placeholder: t('search'), 'aria-label': t('search') }),
@@ -410,10 +450,11 @@ window.__ModuleLoader__.load({
               ...fact.sources.map((source, index) => h('div', { className: 'dreaming-source', key: `${source.sessionId}:${source.seq}:${index}` },
                 h('div', { className: 'dreaming-tags' }, h('span', { className: 'dreaming-badge' }, t(`source.${source.kind}`)), h('span', { className: 'dreaming-small dreaming-muted' }, formatDate(source.observedAt))),
                 h('blockquote', null, source.quote), h('code', null, `${source.sessionId} · #${source.seq}`))),
-              h('div', { className: 'dreaming-detail-footer' }, h('span', { className: 'dreaming-small dreaming-muted' }, `${t('createdAt')} ${formatDate(fact.createdAt)}`), !fact.inherited && button(t('forget'), () => setConfirmation({ method: 'forget', args: { id: fact.id } }), { className: 'dreaming-button danger', disabled: locked })), confirmation?.method === 'forget' && confirmation.args.id === fact.id && renderConfirm())
+              h('div', { className: 'dreaming-detail-footer' }, h('span', { className: 'dreaming-small dreaming-muted' }, `${t('createdAt')} ${formatDate(fact.createdAt)}`), !fact.inherited && button(t('forget'), () => setConfirmation({ method: 'forget', args: { id: fact.id, expectedRevision: snapshot.revision } }), { className: 'dreaming-button danger', disabled: locked })), confirmation?.method === 'forget' && confirmation.args.id === fact.id && renderConfirm())
               : empty(t('selectMemory'), t('selectMemoryBody')))
             : tab === 'wiki' ? h('div', { className: 'dreaming-workspace' },
               h('div', null,
+                wikiError && h('p', { role: 'alert', className: 'dreaming-error' }, t('wikiError') + ' · ' + wikiError),
                 button(t(page ? 'wikiContinue' : 'wikiGenerate'), () => void act('organizeWiki'), { disabled: locked || !all.some(f => !f.inherited && !hidden.has(f.id) && f.status === 'supported') }),
                 h('div', { className: 'dreaming-list' }, pages.map(item => button(item.title, () => setPageId(item.id), { key: item.id, 'aria-pressed': page?.id === item.id, className: 'dreaming-card' })))),
               page ? h('article', { className: 'dreaming-detail' }, h('h2', null, page.title),
@@ -427,6 +468,10 @@ window.__ModuleLoader__.load({
                 : empty(t('wikiEmpty'), t('wikiHint')))
             : h('div', null, h('p', { className: 'dreaming-muted dreaming-caption' }, t('historyHint')), confirmation?.method === 'rollback' && renderConfirm(),
               !snapshot.revisions.length && empty(t('noHistory'), t('firstDream')), h('div', { className: 'dreaming-history' }, ...[...snapshot.revisions].sort((a,b) => b.revision - a.revision).map(rev => h('div', { key: rev.revision, className: 'dreaming-history-row' }, h('div', null, h('strong', null, `${t('revision')} #${rev.revision}`), rev.revision === snapshot.revision && h('span', { className: 'dreaming-badge', style: { marginLeft: 8 } }, t('current')), h('p', { className: 'dreaming-small dreaming-muted' }, `${formatDate(rev.createdAt)} · ${rev.facts} ${t('results')}`)), button(t('rollback'), () => setConfirmation({ method: 'rollback', args: { revision: rev.revision } }), { disabled: locked || rev.revision === snapshot.revision }))))),
+          tab === 'history' && snapshot.moreHistory != null && button(t('olderVersions'), () => void moreHistory()),
+          tab === 'history' && snapshot.historyWarning && h('p', { role: 'alert' }, snapshot.historyWarning),
+          tab === 'usage' && snapshot.usage?.incomplete && h('p', { role: 'alert' }, t('usageIncomplete')),
+          tab === 'settings' && h('p', { className: 'dreaming-caption' }, t('backupFolder') + ' ' + snapshot.storageDirectory),
           h('p', { className: 'dreaming-small dreaming-muted dreaming-caption' }, `${t('automation')}: ${snapshot.autoRunAfterTurn ? t('afterTurn') : snapshot.autoRunIntervalMinutes ? t('periodic') : t('manual')}${snapshot.autoRunIntervalMinutes ? ` · ${snapshot.autoRunIntervalMinutes} ${t('minutes')}` : ''} · ${t('lastOperation')}: ${formatDate(snapshot.lastRun?.at)}`),
           snapshot.lastRun?.error && h('p', { className: 'dreaming-small dreaming-error' }, snapshot.lastRun.error)));
     }

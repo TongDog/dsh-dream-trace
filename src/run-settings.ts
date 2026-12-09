@@ -1,6 +1,7 @@
 /** Browser-safe project run preferences. Infrastructure and credentials stay host-owned. */
 import { z } from 'zod'
 export const reasoningEfforts = ['off', 'low', 'high', 'max'] as const
+export const validBudgets = (value: { maxProposalChars: number; maxInputChars: number }) => value.maxProposalChars + 1000 < value.maxInputChars
 export const runSettingsSchema = z.object({
   reasoningEffort: z.enum(reasoningEfforts).default('off'),
   turnConcurrency: z.number().int().min(1).max(16),
@@ -10,7 +11,7 @@ export const runSettingsSchema = z.object({
   maxEventsPerRun: z.number().int().min(1).max(100000),
   runTimeoutSeconds: z.number().int().min(1).max(3600),
   allowImageReview: z.boolean(), verify: z.boolean(),
-}).strict().refine(value => value.maxProposalChars + 1000 < value.maxInputChars, {
+}).strict().refine(validBudgets, {
   message: 'maxInputChars must exceed maxProposalChars + 1000.',
 })
 export type RunSettings = z.infer<typeof runSettingsSchema>

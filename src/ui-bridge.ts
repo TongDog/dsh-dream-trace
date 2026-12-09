@@ -6,19 +6,14 @@ import { z } from 'zod'
 import { CoreError } from './core/types.ts'
 import type { DreamingService } from './index.ts'
 import {
-  estimateRequest, runRequest, settingsRequest, type RunRequest, type SettingsRequest, dreamingRemoteContribution, factRequest, levelRequest, projectRequest, rollbackRequest, searchRequest, updateCheckRequest, visibilityRequest,
+  changesRequest, historyRequest, forgetRequest, cancelRunRequest, estimateRequest, runRequest, settingsRequest, type RunRequest, type SettingsRequest, dreamingRemoteContribution, factRequest, levelRequest, projectRequest, rollbackRequest, searchRequest, updateCheckRequest, visibilityRequest,
   type FactRequest, type LevelRequest, type ProjectRequest, type RollbackRequest, type SearchRequest, type UpdateCheckRequest, type VisibilityRequest,
 } from './ui-protocol.ts'
 
-export type DreamingUiOperations = Pick<DreamingService, 'conversations' | 'estimateTokens' | 'saveSettings' | 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>
+export type DreamingUiOperations = Pick<DreamingService, 'diagnostics' | 'changes' | 'history' | 'conversations' | 'estimateTokens' | 'saveSettings' | 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'startRun' | 'cancelRun' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>
 
 declare module '@deepseek-ai/cordis' {
   interface Context { dreamingUi: DreamingUiBridge }
-}
-
-/** Optional dependency keeps terminal/headless profiles usable without the Gateway. */
-export function registerUiBridge(ctx: Context, operations: DreamingUiOperations): void {
-  ctx.inject(['typert'], child => { new DreamingUiBridge(child, operations) })
 }
 
 /** All writes delegate to the same service methods used by the model tools. */
@@ -34,6 +29,19 @@ export class DreamingUiBridge extends TypertRemoteService {
   projects(signal: AbortSignal): string[] {
     this.owner(signal)
     return this.operations.listProjects()
+  }
+
+  diagnostics(signal: AbortSignal) {
+    this.owner(signal)
+    return this.operations.diagnostics()
+  }
+
+  history(request: z.infer<typeof historyRequest>, signal: AbortSignal) {
+    return this.scoped(historyRequest, request, signal, input => this.operations.history(input.projectRoot, input.offset, input.expectedRevision))
+  }
+
+  changes(request: z.infer<typeof changesRequest>, signal: AbortSignal) {
+    return this.scoped(changesRequest, request, signal, input => this.operations.changes(input, signal))
   }
 
   checkUpdate(request: UpdateCheckRequest, signal: AbortSignal) {
@@ -76,6 +84,14 @@ export class DreamingUiBridge extends TypertRemoteService {
     return this.scoped(settingsRequest, request, signal, input => this.operations.saveSettings(input.projectRoot, input.settings, signal))
   }
 
+  startRun(request: RunRequest, signal: AbortSignal) {
+    return this.scoped(runRequest, request, signal, async input => this.operations.startRun(input.projectRoot, input.sessionIds))
+  }
+
+  cancelRun(request: z.infer<typeof cancelRunRequest>, signal: AbortSignal) {
+    return this.scoped(cancelRunRequest, request, signal, async input => this.operations.cancelRun(input.projectRoot, input.runId))
+  }
+
   run(request: RunRequest, signal: AbortSignal) {
     return this.scoped(runRequest, request, signal, input => this.operations.run(input.projectRoot, signal, input.sessionIds))
   }
@@ -88,8 +104,8 @@ export class DreamingUiBridge extends TypertRemoteService {
     return this.scoped(levelRequest, request, signal, input => this.operations.setLevel(input.projectRoot, input.id, input.level, input.expectedRevision, signal))
   }
 
-  forget(request: FactRequest, signal: AbortSignal) {
-    return this.scoped(factRequest, request, signal, input => this.operations.forget(input.projectRoot, input.id, signal))
+  forget(request: z.infer<typeof forgetRequest>, signal: AbortSignal) {
+    return this.scoped(forgetRequest, request, signal, input => this.operations.forget(input.projectRoot, input.id, signal, input.expectedRevision))
   }
 
   rollback(request: RollbackRequest, signal: AbortSignal) {

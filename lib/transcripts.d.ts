@@ -10,6 +10,9 @@ export interface TranscriptOptions {
     maxSessions: number;
     maxChars: number;
     maxEvents: number;
+    skipSession?: (id: string, cursor: number) => boolean;
+    onBlocked?: (id: string, cursor: number, seq: number, reason: string, retryAfter?: number) => void;
+    onDrained?: (id: string, cursor: number) => void;
 }
 /** Accounting describes evidence selection, including intentional scope exclusions. */
 export interface TranscriptCollection {

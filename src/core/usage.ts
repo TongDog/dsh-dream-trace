@@ -1,7 +1,9 @@
+import { DatabaseSync } from 'node:sqlite'
+import { gzipSync, gunzipSync } from 'node:zlib'
 /** Independent accounting: memory rollback and failed reviews never erase consumed tokens. */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { mkdir, writeFile, rename, readdir, readFile } from 'node:fs/promises'
+import { mkdir, stat, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { Generate, ResponseUsage } from './types.ts'
@@ -37,28 +39,84 @@ export function meteredGenerate(directory: string, fallbackSessions: string[], g
       return result
     } finally {
       if (!reported) { totals.calls++; totals.unknownCalls++ }
-      const folder = join(directory, 'usage')
-      await mkdir(folder, { recursive: true, mode: 0o700 })
-      const name = join(folder, randomUUID())
-      await writeFile(name + '.tmp', JSON.stringify(recordSchema.parse({ ...totals, sessionIds, at: new Date().toISOString(), failed })), { mode: 0o600, flag: 'wx' })
-      await rename(name + '.tmp', name + '.json')
+      const db = await openArchive(directory)
+      try { archive(db, randomUUID(), { ...totals, sessionIds, at: new Date().toISOString(), failed }) }
+      finally { db.close() }
     }
   }
 }
 
-export async function readUsage(directory: string) {
+type UsageRecord = z.infer<typeof recordSchema>
+const fields = Object.keys(empty()) as (keyof UsageTotals)[]
+function add(target: UsageTotals, source: UsageTotals) {
+  for (const field of fields) target[field] += source[field]
+}
+
+function accumulate(db: DatabaseSync, record: UsageRecord) {
+  const key = JSON.stringify(record.sessionIds)
+  const row = db.prepare('SELECT totals FROM groups WHERE ids=?').get(key)
+  const totals = row ? usageTotalsSchema.parse(JSON.parse(String(row.totals))) : empty()
+  add(totals, record)
+  db.prepare('INSERT OR REPLACE INTO groups VALUES (?, ?)').run(key, JSON.stringify(totals))
+}
+
+async function openArchive(directory: string) {
+  await mkdir(directory, { recursive: true, mode: 0o700 })
+  const db = new DatabaseSync(join(directory, 'usage-archive.sqlite'))
+  try {
+    db.exec('PRAGMA busy_timeout=1500; BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, data BLOB NOT NULL); CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT); CREATE TABLE IF NOT EXISTS damaged (id TEXT PRIMARY KEY)')
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='groups'").get()) {
+      db.exec('CREATE TABLE groups (ids TEXT PRIMARY KEY, totals TEXT NOT NULL)')
+      for (const row of db.prepare('SELECT id,data FROM records').iterate()) {
+        let record: UsageRecord
+        try { record = recordSchema.parse(JSON.parse(gunzipSync(row.data as Uint8Array).toString())) }
+        catch { db.prepare('INSERT OR IGNORE INTO damaged VALUES (?)').run(row.id); continue }
+        accumulate(db, record)
+      }
+    }
+    db.exec('COMMIT')
+    return db
+  } catch (error) { db.close(); throw error }
+}
+
+function archive(db: DatabaseSync, id: string, record: UsageRecord) {
+  const data = gzipSync(JSON.stringify(recordSchema.parse(record)))
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const inserted = db.prepare('INSERT OR IGNORE INTO records VALUES (?, ?)').run(id, data)
+    if (inserted.changes) accumulate(db, record)
+    db.prepare('DELETE FROM damaged WHERE id=?').run(id)
+    db.exec('COMMIT')
+  } catch (error) { db.exec('ROLLBACK'); throw error }
+}
+
+async function importLegacy(db: DatabaseSync, directory: string) {
   const folder = join(directory, 'usage')
-  let files: string[]
-  try { files = await readdir(folder) }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { totals: empty(), groups: [] }; throw error }
-  const totals = empty()
-  const groups = new Map<string, UsageTotals & { sessionIds: string[] }>()
-  for (const file of files.filter(file => file.endsWith('.json'))) {
-    const record = recordSchema.parse(JSON.parse(await readFile(join(folder, file), 'utf8')))
-    const key = JSON.stringify(record.sessionIds)
-    const group = groups.get(key) ?? { ...empty(), sessionIds: record.sessionIds }
-    for (const field of Object.keys(totals) as (keyof UsageTotals)[]) { totals[field] += record[field]; group[field] += record[field] }
-    groups.set(key, group)
+  let stamp: string
+  try { stamp = String((await stat(folder, { bigint: true })).mtimeNs) }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error }
+  if (db.prepare("SELECT value FROM metadata WHERE key='legacy-mtime'").get()?.value === stamp) return
+  for (const file of await readdir(folder)) {
+    if (!file.endsWith('.json') || db.prepare('SELECT 1 FROM records WHERE id=?').get(file)) continue
+    let record: UsageRecord
+    try { record = recordSchema.parse(JSON.parse(await readFile(join(folder, file), 'utf8'))) }
+    catch { db.prepare('INSERT OR IGNORE INTO damaged VALUES (?)').run(file); continue }
+    archive(db, file, record)
   }
-  return { totals, groups: [...groups.values()].sort((a, b) => b.totalTokens - a.totalTokens) }
+  db.prepare("INSERT OR REPLACE INTO metadata VALUES ('legacy-mtime', ?)").run(stamp)
+}
+
+export async function readUsage(directory: string) {
+  const db = await openArchive(directory)
+  try {
+    await importLegacy(db, directory)
+    const totals = empty()
+    const groups = db.prepare('SELECT ids, totals FROM groups').all().map(row => {
+      const group = usageTotalsSchema.parse(JSON.parse(String(row.totals)))
+      add(totals, group)
+      return { ...group, sessionIds: z.array(z.string()).parse(JSON.parse(String(row.ids))) }
+    })
+    const incomplete = Boolean(db.prepare('SELECT 1 FROM damaged LIMIT 1').get())
+    return { totals, groups: groups.sort((a, b) => b.totalTokens - a.totalTokens), ...(incomplete && { incomplete }) }
+  } finally { db.close() }
 }

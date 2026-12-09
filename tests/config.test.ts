@@ -38,3 +38,9 @@ test('proposal and input budgets must leave usable evidence capacity', () => {
   assert.equal(configSchema.safeParse({ maxInputChars: 4000, maxProposalChars: 500 }).success, true)
   assert.equal(configSchema.safeParse({ maxInputChars: 4000 }).success, false)
 })
+
+test('attachment helpers require explicit opt-in and loader validates the legacy output cap', () => {
+  assert.equal(Reflect.get(configSchema.parse({}), 'allowExternalReaders'), false)
+  assert.equal(configSchema.parse(Config({ maxOutputTokens: 512 })).maxOutputTokens, 512)
+  assert.throws(() => Config({ maxOutputTokens: 1 }))
+})

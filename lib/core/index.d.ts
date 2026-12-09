@@ -12,7 +12,7 @@ export interface RecallView {
     hiddenMemoryIds?: string[];
 }
 /** Compose only for recall. Consolidation, history and mutations always use the source store. */
-export declare function recallView(store: MemoryStore, enabled: Iterable<MemoryStore>): Promise<RecallView>;
+export declare function recallView(store: MemoryStore, enabled: Iterable<MemoryStore>, onSiblingError?: (store: MemoryStore, error: unknown) => void): Promise<RecallView>;
 /** @param state Current memory. @param id Fact identifier. @returns A detached fact. */
 export declare function readMemory(state: RecallView, id: string): VisibleFact;
 /** Literal keyword search, including Chinese substrings; stale entries are excluded.

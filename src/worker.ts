@@ -5,10 +5,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import { createUserMessage, lastAssistantStreamChunk, type ImageBlock } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
-import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native'
+import { redactSecrets } from './core/security.ts'
 import type { DreamingConfig } from './config.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -39,37 +38,47 @@ export async function generateInSession(ctx: Context, config: DreamingConfig, pr
   }
   const handle = await ctx.agents.create({
     sessionId: SessionId(`dreaming-worker-${randomUUID()}`),
-    meta: { cwd: projectRoot, origin: 'subagent', agentPreset: 'dreaming-worker' },
+    meta: { cwd: projectRoot },
     agentOptions: { provider: config.provider, model: config.model, ...(effort && { reasoningEffort: effort.id }) },
     signal,
     setup(agentCtx) {
       // The Agent is owned by this plugin's create() call, so both lifetimes unwind these effects.
       agentCtx.tools.restrict({ allow: [] })
       agentCtx.tools.guard(() => 'Dreaming workers cannot execute tools.')
-      agentCtx.tools.setExecutor(new NativeToolExecutor(agentCtx))
+      agentCtx.tools.setExecutor({
+        describe: () => ({ schemas: [] }),
+        async execute() { throw new Error('Dreaming workers cannot execute tools.') },
+      })
       agentCtx.systemPrompt.suppressRuntimeContext()
       agentCtx.systemPrompt.section({ name: 'dreaming:worker', order: 0, complete: true, interpolate: false, text: system })
       agentCtx.on('agent/pre-step', async ({ step }, next) => step > 1 ? { kind: 'reject' } : next())
     },
   })
   const { agent } = handle
-  const cancel = () => agent.cancel({ kind: 'hook', reason: 'Dreaming cancelled' })
+  const cancel = () => agent.cancel({ kind: 'hook', reason: signal.reason?.name === 'TimeoutError' ? 'Dreaming timed out' : 'Dreaming cancelled' })
   signal.addEventListener('abort', cancel, { once: true })
   try {
+    signal.throwIfAborted()
+    if (!await ctx.sessions.flush(agent.session)) throw new Error('Dreaming requires durable session persistence before starting inference.')
     signal.throwIfAborted()
     agent.followup(createUserMessage({ content: [{ type: 'text', text: payload }, ...images], source: { kind: 'dreaming-input' } }))
     // This dedicated Agent receives exactly one input and is never exposed for reuse.
     await agent.whenIdle()
     signal.throwIfAborted()
     const { events } = await ctx.sessionQuery.readSession(agent.id)
-    const endings = events.filter(event => event.type === 'turn/end')
-    const reason = endings.length === 1 ? endings[0].data.reason : undefined
+    const end = events.findLast(event => event.type === 'turn/end')
+    const reason = end?.data.reason
+    if (reason?.kind === 'error') {
+      if (reason.error.code === 'ACCOUNT_QUOTA') throw new CoreError('ACCOUNT_QUOTA', 'Insufficient balance in your DeepSeek account. Add funds and start the memory run again.')
+      throw new Error(redactSecrets(`${reason.error.code}: ${reason.error.message}`).slice(0, 500))
+    }
     if (reason?.kind === 'max-tokens') throw new CoreError('MODEL_OUTPUT_LIMIT', 'The model reached its output limit before completing the response.')
-    if (reason?.kind !== 'completed') throw new Error('Dreaming model session did not complete successfully; inspect its session log.')
-    const replies = events.filter(event => event.type === 'assistant/message')
-    if (replies.length !== 1) throw new Error('Dreaming requires exactly one model response.')
-    const content = replies[0].data.message.content
-    if (content.some(block => block.type === 'tool-call')) throw new Error('Dreaming model attempted a tool call; memory was not changed.')
+    if (reason?.kind !== 'completed') throw new Error('Dreaming model session ended: ' + (reason?.kind ?? 'missing turn/end'))
+    const start = events.findLast(event => event.type === 'turn/start' && event.data.turn === end?.data.turn)
+    const replies = events.filter(event => event.seq > (start?.seq ?? -1) && event.seq < end!.seq)
+      .filter(event => event.type === 'assistant/message')
+    if (replies.some(event => event.data.message.content.some(block => block.type === 'tool-call'))) throw new Error('Dreaming worker attempted a tool call.')
+    const content = replies.findLast(event => !event.data.interrupted)?.data.message.content ?? []
     const text = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
     if (!text.trim()) throw new Error('Dreaming model returned no text.')
     const flushed = await ctx.sessions.flush(agent.session)

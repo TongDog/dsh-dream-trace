@@ -7,7 +7,7 @@ import test from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { createUserMessage, LlmAdapter, ToolCallId, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, LlmAdapter, LlmError, ToolCallId, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm/brand'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
@@ -142,6 +142,23 @@ async function send(agent: Agent, text: string): Promise<void> {
   assert.ok(end, 'a completed durable turn must exist')
 }
 
+test('account balance failures reach the run status and its log', async () => {
+  const f = await fixture()
+  try {
+    const source = await f.harness.create(SessionId('balance-test'), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+    await send(source, instruction)
+    await f.ctx.sessionPersistence.flush()
+    f.adapter.responder = () => { throw new LlmError('Insufficient Balance', 'ACCOUNT_QUOTA', { status: 402 }) }
+
+    await assert.rejects(f.ctx.dreaming.run(f.projectRoot), { code: 'ACCOUNT_QUOTA' })
+    const snapshot = await f.ctx.dreaming.snapshot(f.projectRoot)
+    const failure = snapshot.runLog?.at(-1)
+    assert.equal(failure?.stage, 'failed')
+    assert.equal(failure?.errorCode, 'ACCOUNT_QUOTA')
+    assert.match(failure?.detail ?? '', /insufficient balance/i)
+  } finally { await f.close() }
+})
+
 test('real DSH sessions produce persistent memories and later logged recall without recursive workers', { timeout: 30000 }, async () => {
   const f = await fixture()
   try {
@@ -244,7 +261,7 @@ test('cancelling a live worker leaves memory unpublished and permits a clean ret
     cancellation.abort(new Error('The user cancelled the memory pass.'))
     await rejected
     const failed = await f.ctx.dreaming.snapshot(f.projectRoot)
-    assert.deepEqual(failed.runLog?.map(entry => entry.stage), ['collect', 'extract', 'failed'])
+    assert.deepEqual(failed.runLog?.map(entry => entry.stage), ['collect', 'extract', 'cancelled'])
     assert.ok(failed.runLog?.at(-1)?.detail)
     assert.equal(f.ctx.dreaming.runLog(f.projectRoot)!.entries.at(-1)?.stage, 'cancelled')
     assert.equal(observedAbort, true, 'cancellation must reach the actual provider request')
@@ -565,4 +582,67 @@ test('one slow model call is aborted without publishing and releases workers for
     f.adapter.responder = undefined
     assert.equal((await f.ctx.dreaming.run(f.projectRoot, undefined, ['timeout-slow'])).created, 1)
   } finally { await f.close() }
+})
+
+test('a missing project is diagnosed while a same-named user preset gets scoped recall', async t => {
+  const f = await fixture()
+  t.after(f.close)
+  const config = f.ctx.dreaming.config
+  await f.plugin.dispose()
+  const missing = join(f.unrelatedRoot, 'missing')
+  await f.ctx.plugin(Dreaming, { ...config, projectRoots: [missing, f.projectRoot] })
+  assert.deepEqual(f.ctx.dreaming.listProjects(), [f.projectRoot])
+  assert.ok(f.ctx.dreaming.diagnostics().some(entry => entry.root === missing))
+  const { agent: source } = await f.ctx.agents.create({ sessionId: SessionId('custom-worker-preset'),
+    agentOptions: { provider: 'test', model: 'test' }, meta: { cwd: f.projectRoot, agentPreset: 'dreaming-worker' } })
+  assert.equal(source.session.header.agentPreset, 'dreaming-worker')
+  await send(source, instruction)
+  assert.equal(await f.ctx.dreaming.projectForAgent(source), f.projectRoot)
+  assert.equal((await f.ctx.dreaming.run(f.projectRoot)).created, 1)
+  await f.ctx.workingDirectory.set(source, f.unrelatedRoot)
+  await send(source, 'What is the working directory?')
+  const current = f.adapter.requests.filter(request => request.sessionId === source.id).at(-1)!
+  // Memory used by prior model calls can remain in conversation history. Only
+  // the currently assembled context must be revoked.
+  assert.doesNotMatch(requestText(current), /Project memory \(revision 1\)/)
+})
+
+test('repeated model requests reuse the project index and a damaged sibling does not interrupt chat', async t => {
+  const { MemoryStore } = await import('../src/core/store.ts')
+  const f = await fixture()
+  t.after(f.close)
+  const config = f.ctx.dreaming.config
+  await f.plugin.dispose()
+  await f.ctx.plugin(Dreaming, { ...config, projectRoots: [f.projectRoot, f.unrelatedRoot] })
+  const source = await f.harness.create(SessionId('hot-path'), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+  await send(source, instruction)
+  await f.ctx.dreaming.run(f.projectRoot)
+  const sibling = await f.ctx.dreaming.snapshot(f.unrelatedRoot)
+  await writeFile(join(sibling.storageDirectory, 'current.json'), '{invalid')
+  await delay(1100)
+  const reads = t.mock.method(MemoryStore.prototype, 'read')
+  for (const message of ['Recall A', 'Recall B']) await send(source, message)
+  assert.equal(reads.mock.callCount(), 0)
+  assert.match(requestText(f.adapter.requests.at(-1)!), /Project memory \(revision 1\)/)
+  assert.equal((await f.ctx.dreaming.search(f.projectRoot, 'unit test')).length, 1)
+})
+
+test('automatic input failure for one session survives restart and permits the next session', async t => {
+  const { CoreError, MemoryStore } = await import('../src/core/index.ts')
+  const f = await fixture({ maxSessionsPerRun: 1 })
+  t.after(f.close)
+  for (const id of ['earlier', 'later']) {
+    const source = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+    await send(source, instruction)
+  }
+  const fail = t.mock.method(MemoryStore.prototype, 'optimistic', async () => { throw new CoreError('INPUT_LIMIT', 'prepared input too large') })
+  await assert.rejects(f.ctx.dreaming.run(f.projectRoot, undefined, undefined, true), { code: 'BATCH_INPUT_LIMIT' })
+  fail.mock.restore()
+  const config = f.ctx.dreaming.config
+  await f.plugin.dispose()
+  await f.ctx.plugin(Dreaming, config)
+  const run = await f.ctx.dreaming.run(f.projectRoot, undefined, undefined, true)
+  assert.equal(run.processedSessions, 1)
+  const facts = (await f.ctx.dreaming.snapshot(f.projectRoot)).memories
+  assert.equal(facts[0].sources[0].sessionId, 'later')
 })

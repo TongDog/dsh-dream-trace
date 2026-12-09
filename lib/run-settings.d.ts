@@ -1,6 +1,10 @@
 /** Browser-safe project run preferences. Infrastructure and credentials stay host-owned. */
 import { z } from 'zod';
 export declare const reasoningEfforts: readonly ["off", "low", "high", "max"];
+export declare const validBudgets: (value: {
+    maxProposalChars: number;
+    maxInputChars: number;
+}) => boolean;
 export declare const runSettingsSchema: z.ZodObject<{
     reasoningEffort: z.ZodDefault<z.ZodEnum<{
         low: "low";

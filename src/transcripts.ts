@@ -1,3 +1,4 @@
+import { isWorkerId } from './worker-id.ts'
 /** Project-scoped evidence from complete, non-inherited dsh conversation turns. */
 import { realpath } from 'node:fs/promises'
 import { isAbsolute, relative, sep } from 'node:path'
@@ -19,6 +20,9 @@ export interface TranscriptOptions {
   maxSessions: number
   maxChars: number
   maxEvents: number
+  skipSession?: (id: string, cursor: number) => boolean
+  onBlocked?: (id: string, cursor: number, seq: number, reason: string, retryAfter?: number) => void
+  onDrained?: (id: string, cursor: number) => void
 }
 
 /** Accounting describes evidence selection, including intentional scope exclusions. */
@@ -113,19 +117,27 @@ async function scanTranscripts(query: TranscriptQuery, options: TranscriptOption
   const records = await query.listSessions(signal)
   records.sort((a, b) => a.header.createdAt - b.header.createdAt || a.header.id.localeCompare(b.header.id))
 
-  for (const record of records) {
+  sessions: for (const record of records) {
     signal?.throwIfAborted()
     const header = record.header
     if (selection && !selection.has(header.id)) continue
-    if (header.origin === 'subagent' || header.agentPreset === 'dreaming-worker') continue
-    if (!await inProject(header.cwd)) continue
-    const snapshot = await query.readSession(header.id)
+    if (header.origin === 'subagent' || isWorkerId(header.id)) continue
+    const cursor = Object.hasOwn(options.cursors, header.id) ? options.cursors[header.id] : -1
+    if (options.skipSession?.(header.id, cursor) || !await inProject(header.cwd)) continue
+    let snapshot: Awaited<ReturnType<TranscriptQuery['readSession']>>
+    try { snapshot = await query.readSession(header.id) }
+    catch (error) {
+      signal?.throwIfAborted()
+      if (!options.onBlocked) throw error
+      options.onBlocked(header.id, cursor, cursor, 'Session read failed: ' + redactSecrets(String(error)).slice(0, 300), Date.now() + 60_000)
+      continue
+    }
     signal?.throwIfAborted()
     result.sessionsRead++
     // Re-check the atomic snapshot; list results are not an authorization lease.
-    if (snapshot.session.origin === 'subagent' || snapshot.session.agentPreset === 'dreaming-worker' || !await inProject(snapshot.session.cwd)) continue
-    const cursor = Object.hasOwn(options.cursors, header.id) ? options.cursors[header.id] : -1
+    if (snapshot.session.origin === 'subagent' || isWorkerId(snapshot.session.id) || !await inProject(snapshot.session.cwd)) continue
     if (cursor >= snapshot.events.length) {
+        if (options.onBlocked) { options.onBlocked(header.id, cursor, cursor, 'INVALID_CURSOR'); continue sessions }
       throw new TranscriptError('INVALID_CURSOR', `Memory cursor for ${header.id} is beyond its current log; restore matching memory or reset this project's memory.`)
     }
     // Read old message bodies only for the immediately preceding completed turn.
@@ -166,6 +178,7 @@ async function scanTranscripts(query: TranscriptQuery, options: TranscriptOption
         continue
       }
       if (cursor >= turn.start) {
+        if (options.onBlocked) { options.onBlocked(header.id, cursor, event.seq, 'INVALID_CURSOR'); continue sessions }
         throw new TranscriptError('INVALID_CURSOR', `Memory cursor for ${header.id} splits a turn; restore a complete-prefix revision.`)
       }
       if (turn.foreign) result.skippedCrossProjectTurns++
@@ -185,6 +198,10 @@ async function scanTranscripts(query: TranscriptQuery, options: TranscriptOption
       const chars = result.charsSelected + sessionCost + cost
       const eventCount = result.eventsSelected + next.events.length
       if (chars > options.maxChars || eventCount > options.maxEvents || selected.length > options.maxSessions) {
+        if (options.onBlocked && !batch && (cost + 2 > options.maxChars || additions.length > options.maxEvents)) {
+          options.onBlocked(header.id, cursor, event.seq, 'BUDGET_EXCEEDED')
+          continue sessions
+        }
         if (batch !== undefined) result.batches.push(batch)
         if (result.batches.length === 0) {
           throw new TranscriptError('BUDGET_EXCEEDED', `Completed turn ending at ${header.id}:${event.seq} exceeds the evidence budget. Increase maxInputChars or maxEventsPerRun; no text or cursor was discarded.`)
@@ -195,6 +212,7 @@ async function scanTranscripts(query: TranscriptQuery, options: TranscriptOption
       sessionCost += cost
       batch = next
     }
+    options.onDrained?.(header.id, batch?.throughSeq ?? cursor)
     if (batch !== undefined) {
       result.batches.push(batch)
       result.eventsSelected += batch.events.length
@@ -253,7 +271,7 @@ export async function listProjectSessions(query: TranscriptQuery, projectRoot: s
   const result: Array<{ id: string; createdAt: string }> = []
   for (const { header } of await query.listSessions(signal)) {
     signal?.throwIfAborted()
-    if (header.origin === 'subagent' || header.agentPreset === 'dreaming-worker' || !header.cwd || !isAbsolute(header.cwd)) continue
+    if (header.origin === 'subagent' || isWorkerId(header.id) || !header.cwd || !isAbsolute(header.cwd)) continue
     try {
       if (inside(root, await realpath(header.cwd))) result.push({ id: header.id, createdAt: new Date(header.createdAt).toISOString() })
     } catch (error) {

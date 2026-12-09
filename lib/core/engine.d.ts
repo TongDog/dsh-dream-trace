@@ -14,15 +14,16 @@ export interface PreparedEvidence {
     }[];
     events: EvidenceEvent[];
 }
-/** All model work occurs under the project writer lock and cannot partially commit. */
+/** Model work uses an immutable base. Publication checks its hash under the writer lock. */
 export declare class DreamEngine {
     private readonly store;
     private readonly config;
     private readonly generate;
-    constructor(store: MemoryStore, config: EngineConfig, generate: Generate);
+    private readonly tolerateRejections;
+    constructor(store: MemoryStore, config: EngineConfig, generate: Generate, tolerateRejections?: boolean);
     /** @param batches Complete immutable session prefixes selected by the host.
      * @param signal Optional cancellation, also passed to both model calls.
      * @returns Counts and the committed revision; unchanged for already-processed inputs.
      */
-    run(batches: TranscriptBatch[], signal?: AbortSignal, report?: (stage: 'extract' | 'validate' | 'review' | 'save') => void, prepare?: (fresh: EvidenceEvent[]) => Promise<PreparedEvidence>): Promise<RunResult>;
+    run(batches: TranscriptBatch[], signal?: AbortSignal, report?: (stage: 'extract' | 'validate' | 'review' | 'save') => void, prepare?: (fresh: EvidenceEvent[]) => Promise<PreparedEvidence>, expectedRevision?: number): Promise<RunResult>;
 }

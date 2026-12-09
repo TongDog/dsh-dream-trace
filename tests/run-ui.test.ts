@@ -7,7 +7,7 @@ async function components(initial: unknown[]) {
   let position = 0
   const state = initial
   const source = (await readFile(new URL('../client/source.js', import.meta.url), 'utf8'))
-    .replace('    function Page(', '    globalThis.components = { SessionPicker, RunSettings };\n    function Page(')
+    .replace('    function Page(', '    globalThis.components = { SessionPicker, RunSettings, RunOutcome };\n    function Page(')
   const context: any = { window: { __ModuleLoader__: { load(definition: any) {
     definition.factory(() => ({
       createElement: (tag: string, props: any, ...children: any[]) => ({ tag, props, children }),
@@ -55,4 +55,12 @@ test('settings form sends edited numeric parameters only on save', async () => {
   page().props.onSubmit({ preventDefault() {} })
   assert.equal(saves[0].reasoningEffort, 'high')
   assert.equal(saves[0].turnConcurrency, 5)
+})
+
+test('the progress summary counts committed changes and gives an empty run a neutral message', async () => {
+  const render = await components([])
+  const summary = (created: number, updated: number, retired: number) =>
+    render('RunOutcome', { result: { created, updated, retired } }).children[0]
+  assert.equal(summary(2, 1, 1), 'runChanges 4 · created 2 · updated 1 · retired 1')
+  assert.equal(summary(0, 0, 0), 'noRunChanges')
 })

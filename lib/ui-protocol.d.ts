@@ -6,6 +6,10 @@ import { visibleFactSchema } from './core/types.ts';
 export declare const projectRequest: z.ZodObject<{
     projectRoot: z.ZodString;
 }, z.core.$strict>;
+export declare const cancelRunRequest: z.ZodObject<{
+    projectRoot: z.ZodString;
+    runId: z.ZodString;
+}, z.core.$strict>;
 export declare const runRequest: z.ZodObject<{
     projectRoot: z.ZodString;
     sessionIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
@@ -48,6 +52,11 @@ export declare const factRequest: z.ZodObject<{
     projectRoot: z.ZodString;
     id: z.ZodString;
 }, z.core.$strict>;
+export declare const forgetRequest: z.ZodObject<{
+    projectRoot: z.ZodString;
+    id: z.ZodString;
+    expectedRevision: z.ZodNumber;
+}, z.core.$strict>;
 export declare const visibilityRequest: z.ZodObject<{
     projectRoot: z.ZodString;
     id: z.ZodString;
@@ -86,10 +95,37 @@ declare const runLogEntry: z.ZodObject<{
         save: "save";
         done: "done";
         unchanged: "unchanged";
+        cancelled: "cancelled";
     }>;
     detail: z.ZodOptional<z.ZodString>;
+    errorCode: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
 export type RunLogEntry = z.infer<typeof runLogEntry>;
+export declare const changesRequest: z.ZodObject<{
+    projectRoot: z.ZodString;
+    after: z.ZodOptional<z.ZodString>;
+    run: z.ZodOptional<z.ZodString>;
+    entries: z.ZodDefault<z.ZodNumber>;
+    turns: z.ZodDefault<z.ZodNumber>;
+}, z.core.$strict>;
+export declare const historyRequest: z.ZodObject<{
+    projectRoot: z.ZodString;
+    offset: z.ZodNumber;
+    expectedRevision: z.ZodNumber;
+}, z.core.$strict>;
+declare const historyResult: z.ZodObject<{
+    items: z.ZodArray<z.ZodObject<{
+        revision: z.ZodNumber;
+        createdAt: z.ZodISODateTime;
+        facts: z.ZodNumber;
+    }, z.core.$strict>>;
+    next: z.ZodNullable<z.ZodNumber>;
+    warning: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>;
+declare const diagnosticsResult: z.ZodArray<z.ZodObject<{
+    root: z.ZodString;
+    message: z.ZodString;
+}, z.core.$strip>>;
 declare const runLogResult: z.ZodNullable<z.ZodObject<{
     turns: z.ZodArray<z.ZodObject<{
         session: z.ZodString;
@@ -104,12 +140,12 @@ declare const runLogResult: z.ZodNullable<z.ZodObject<{
             extract: "extract";
             review: "review";
             done: "done";
+            cancelled: "cancelled";
             read: "read";
             reextract: "reextract";
             extracted: "extracted";
             merge: "merge";
             publish: "publish";
-            cancelled: "cancelled";
         }>;
         target: z.ZodOptional<z.ZodObject<{
             session: z.ZodString;
@@ -123,6 +159,42 @@ declare const runLogResult: z.ZodNullable<z.ZodObject<{
 }, z.core.$strict>>;
 export type RunLog = NonNullable<z.infer<typeof runLogResult>>;
 export type LogStep = Omit<RunLog['entries'][number], 'at'>;
+declare const changesResult: z.ZodObject<{
+    version: z.ZodString;
+    snapshot: z.ZodString;
+    run: z.ZodOptional<z.ZodString>;
+    log: z.ZodNullable<z.ZodObject<{
+        turns: z.ZodArray<z.ZodObject<{
+            session: z.ZodString;
+            turn: z.ZodNumber;
+            preview: z.ZodString;
+        }, z.core.$strict>>;
+        entries: z.ZodArray<z.ZodObject<{
+            at: z.ZodISODateTime;
+            stage: z.ZodEnum<{
+                failed: "failed";
+                collect: "collect";
+                extract: "extract";
+                review: "review";
+                done: "done";
+                cancelled: "cancelled";
+                read: "read";
+                reextract: "reextract";
+                extracted: "extracted";
+                merge: "merge";
+                publish: "publish";
+            }>;
+            target: z.ZodOptional<z.ZodObject<{
+                session: z.ZodString;
+                turn: z.ZodNumber;
+            }, z.core.$strict>>;
+            index: z.ZodOptional<z.ZodNumber>;
+            total: z.ZodOptional<z.ZodNumber>;
+            skippedItems: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            skippedBackgroundCandidates: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>>;
+}, z.core.$strict>;
 declare const statusResult: z.ZodObject<{
     projectRoot: z.ZodString;
     storageDirectory: z.ZodString;
@@ -138,8 +210,26 @@ declare const statusResult: z.ZodObject<{
         createdAt: z.ZodISODateTime;
         facts: z.ZodNumber;
     }, z.core.$strict>>;
+    historyWarning: z.ZodOptional<z.ZodString>;
     autoRunAfterTurn: z.ZodBoolean;
     autoRunIntervalMinutes: z.ZodNumber;
+}, z.core.$strict>;
+declare const runResult: z.ZodObject<{
+    reviewDecisions: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        item: z.ZodString;
+        approved: z.ZodBoolean;
+        reason: z.ZodString;
+        title: z.ZodString;
+    }, z.core.$strict>>>;
+    revision: z.ZodNumber;
+    processedSessions: z.ZodNumber;
+    created: z.ZodNumber;
+    updated: z.ZodNumber;
+    retired: z.ZodNumber;
+    unchanged: z.ZodBoolean;
+    sessionsRead: z.ZodNumber;
+    eventsSelected: z.ZodNumber;
+    deferred: z.ZodBoolean;
 }, z.core.$strict>;
 declare const snapshotResult: z.ZodObject<{
     projectRoot: z.ZodString;
@@ -158,6 +248,26 @@ declare const snapshotResult: z.ZodObject<{
     }, z.core.$strict>>;
     autoRunAfterTurn: z.ZodBoolean;
     autoRunIntervalMinutes: z.ZodNumber;
+    moreHistory: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+    historyWarning: z.ZodOptional<z.ZodString>;
+    activeRunId: z.ZodOptional<z.ZodString>;
+    runResult: z.ZodOptional<z.ZodObject<{
+        reviewDecisions: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            item: z.ZodString;
+            approved: z.ZodBoolean;
+            reason: z.ZodString;
+            title: z.ZodString;
+        }, z.core.$strict>>>;
+        revision: z.ZodNumber;
+        processedSessions: z.ZodNumber;
+        created: z.ZodNumber;
+        updated: z.ZodNumber;
+        retired: z.ZodNumber;
+        unchanged: z.ZodBoolean;
+        sessionsRead: z.ZodNumber;
+        eventsSelected: z.ZodNumber;
+        deferred: z.ZodBoolean;
+    }, z.core.$strict>>;
     settings: z.ZodOptional<z.ZodObject<{
         reasoningEffort: z.ZodDefault<z.ZodEnum<{
             low: "low";
@@ -184,6 +294,7 @@ declare const snapshotResult: z.ZodObject<{
             cachedTokens: z.ZodNumber;
             reasoningTokens: z.ZodNumber;
         }, z.core.$strip>;
+        incomplete: z.ZodOptional<z.ZodBoolean>;
         groups: z.ZodArray<z.ZodObject<{
             calls: z.ZodNumber;
             unknownCalls: z.ZodNumber;
@@ -206,8 +317,10 @@ declare const snapshotResult: z.ZodObject<{
             save: "save";
             done: "done";
             unchanged: "unchanged";
+            cancelled: "cancelled";
         }>;
         detail: z.ZodOptional<z.ZodString>;
+        errorCode: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>>;
     wiki: z.ZodDefault<z.ZodArray<z.ZodObject<{
         id: z.ZodString;
@@ -270,23 +383,6 @@ declare const snapshotResult: z.ZodObject<{
     }, z.core.$strict>]>>;
     hiddenMemoryIds: z.ZodDefault<z.ZodArray<z.ZodString>>;
 }, z.core.$strict>;
-declare const runResult: z.ZodObject<{
-    reviewDecisions: z.ZodOptional<z.ZodArray<z.ZodObject<{
-        item: z.ZodString;
-        approved: z.ZodBoolean;
-        reason: z.ZodString;
-        title: z.ZodString;
-    }, z.core.$strict>>>;
-    revision: z.ZodNumber;
-    processedSessions: z.ZodNumber;
-    created: z.ZodNumber;
-    updated: z.ZodNumber;
-    retired: z.ZodNumber;
-    unchanged: z.ZodBoolean;
-    sessionsRead: z.ZodNumber;
-    eventsSelected: z.ZodNumber;
-    deferred: z.ZodBoolean;
-}, z.core.$strict>;
 export type ProjectRequest = z.infer<typeof projectRequest>;
 export type SearchRequest = z.infer<typeof searchRequest>;
 export type FactRequest = z.infer<typeof factRequest>;
@@ -300,6 +396,9 @@ export type DreamingRunResult = z.infer<typeof runResult>;
 export type UpdateStatus = z.infer<typeof updateStatusResult>;
 export interface DreamingUiRemote {
     projects(signal?: AbortSignal): Promise<RemoteResult<string[]>>;
+    diagnostics(signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof diagnosticsResult>>>;
+    changes(request: z.input<typeof changesRequest>, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof changesResult>>>;
+    history(request: z.infer<typeof historyRequest>, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof historyResult>>>;
     checkUpdate(request: UpdateCheckRequest, signal?: AbortSignal): Promise<RemoteResult<UpdateStatus>>;
     snapshot(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<MemorySnapshot>>;
     runLog(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<RunLog | null>>;
@@ -312,6 +411,10 @@ export interface DreamingUiRemote {
     conversations(request: ProjectRequest, signal?: AbortSignal): Promise<RemoteResult<z.infer<typeof conversationsResult>>>;
     estimateTokens(request: z.infer<typeof estimateRequest>, signal?: AbortSignal): Promise<RemoteResult<number>>;
     saveSettings(request: SettingsRequest, signal?: AbortSignal): Promise<RemoteResult<RunSettings>>;
+    startRun(request: RunRequest, signal?: AbortSignal): Promise<RemoteResult<{
+        runId: string;
+    }>>;
+    cancelRun(request: z.infer<typeof cancelRunRequest>, signal?: AbortSignal): Promise<RemoteResult<boolean>>;
     run(request: RunRequest, signal?: AbortSignal): Promise<RemoteResult<DreamingRunResult>>;
     setVisibility(request: VisibilityRequest, signal?: AbortSignal): Promise<RemoteResult<{
         revision: number;
@@ -319,7 +422,7 @@ export interface DreamingUiRemote {
     setLevel(request: LevelRequest, signal?: AbortSignal): Promise<RemoteResult<{
         revision: number;
     }>>;
-    forget(request: FactRequest, signal?: AbortSignal): Promise<RemoteResult<{
+    forget(request: z.infer<typeof forgetRequest>, signal?: AbortSignal): Promise<RemoteResult<{
         revision: number;
     }>>;
     rollback(request: RollbackRequest, signal?: AbortSignal): Promise<RemoteResult<{

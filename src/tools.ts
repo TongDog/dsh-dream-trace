@@ -50,6 +50,7 @@ export function registerTools(ctx: Context, service: DreamingService): void {
       lastRun: { oneOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, properties: {
         at: { type: 'string', required: true }, error: { oneOf: [{ type: 'null' }, { type: 'string' }], required: true },
       } }], required: true },
+      historyWarning: { type: 'string' },
       revisions: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
         revision: { type: 'integer', required: true }, createdAt: { type: 'string', required: true }, facts: { type: 'integer', required: true },
       } }, required: true },
@@ -73,16 +74,16 @@ export function registerTools(ctx: Context, service: DreamingService): void {
   }))
   ctx.tools.register(defineTool({
     name: 'memory_set_level',
-    description: 'Change a memory in its source project on user request. L1 shares its title and content with ALL enabled projects: only use on explicit cross-project sharing request after reviewing the record; pass the current project revision. L2 configuration, L3 critical, L4 routine, L5 reference.',
+    description: 'Change a memory in its source project on user request. Cross-project sharing (L1) requires the owner panel. L2 configuration, L3 critical, L4 routine, L5 reference.',
     parameters: { id: { type: 'string', required: true }, level: { type: 'integer', required: true }, expectedRevision: { type: 'integer' } },
     output: { schema: revision, render },
-    execute: async (args, exec) => service.setLevel(await service.projectForAgent(exec.agent), args.id, levelSchema.parse(args.level), args.expectedRevision, exec.signal),
+    execute: async (args, exec) => service.setLevel(await service.projectForAgent(exec.agent), args.id, levelSchema.parse(args.level), args.expectedRevision, exec.signal, exec.agent!.id),
     presentCall: args => ({ card: 'generic', title: `Set memory level to L${args.level}`, rawInput: args.id }),
   }))
   ctx.tools.register(defineTool({
-    name: 'memory_forget', description: 'Remove a fact from the current project memory when the user requests it. Historical revisions and original dsh transcripts remain; this is not secure erasure.',
-    parameters: { id: { type: 'string', required: true } }, output: { schema: revision, render },
-    execute: async (args, exec) => service.forget(await service.projectForAgent(exec.agent), args.id, exec.signal),
+    name: 'memory_forget', description: 'Remove a local fact. Inherited facts can be paused here or removed in their source project. Historical revisions and original dsh transcripts remain; this is not secure erasure.',
+    parameters: { id: { type: 'string', required: true }, expectedRevision: { type: 'integer' } }, output: { schema: revision, render },
+    execute: async (args, exec) => service.forget(await service.projectForAgent(exec.agent), args.id, exec.signal, args.expectedRevision, exec.agent!.id),
     presentCall: args => ({ card: 'generic', title: 'Remove current memory', rawInput: args.id }),
   }))
   ctx.tools.register(defineTool({
@@ -90,7 +91,7 @@ export function registerTools(ctx: Context, service: DreamingService): void {
     parameters: { revision: { type: 'integer', required: true } }, output: { schema: revision, render },
     execute: async (args, exec) => {
       if (args.revision < 0) throw new Error('revision must be nonnegative')
-      return service.rollback(await service.projectForAgent(exec.agent), args.revision, exec.signal)
+      return service.rollback(await service.projectForAgent(exec.agent), args.revision, exec.signal, exec.agent!.id)
     },
     presentCall: args => ({ card: 'generic', title: 'Restore memory revision', rawInput: String(args.revision) }),
   }))

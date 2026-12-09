@@ -3,20 +3,55 @@ import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { z } from 'zod';
 import type { DreamingService } from './index.ts';
-import { estimateRequest, type RunRequest, type SettingsRequest, type FactRequest, type LevelRequest, type ProjectRequest, type RollbackRequest, type SearchRequest, type UpdateCheckRequest, type VisibilityRequest } from './ui-protocol.ts';
-export type DreamingUiOperations = Pick<DreamingService, 'conversations' | 'estimateTokens' | 'saveSettings' | 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>;
+import { changesRequest, historyRequest, forgetRequest, cancelRunRequest, estimateRequest, type RunRequest, type SettingsRequest, type FactRequest, type LevelRequest, type ProjectRequest, type RollbackRequest, type SearchRequest, type UpdateCheckRequest, type VisibilityRequest } from './ui-protocol.ts';
+export type DreamingUiOperations = Pick<DreamingService, 'diagnostics' | 'changes' | 'history' | 'conversations' | 'estimateTokens' | 'saveSettings' | 'organizeWiki' | 'listProjects' | 'snapshot' | 'runLog' | 'status' | 'search' | 'read' | 'run' | 'startRun' | 'cancelRun' | 'setLevel' | 'setVisibility' | 'forget' | 'rollback' | 'checkUpdate'>;
 declare module '@deepseek-ai/cordis' {
     interface Context {
         dreamingUi: DreamingUiBridge;
     }
 }
-/** Optional dependency keeps terminal/headless profiles usable without the Gateway. */
-export declare function registerUiBridge(ctx: Context, operations: DreamingUiOperations): void;
 /** All writes delegate to the same service methods used by the model tools. */
 export declare class DreamingUiBridge extends TypertRemoteService {
     private readonly operations;
     constructor(ctx: Context, operations: DreamingUiOperations);
     projects(signal: AbortSignal): string[];
+    diagnostics(signal: AbortSignal): {
+        root: string;
+        message: string;
+    }[];
+    history(request: z.infer<typeof historyRequest>, signal: AbortSignal): Promise<{
+        items: {
+            revision: number;
+            createdAt: string;
+            facts: number;
+        }[];
+        next: number | null;
+        warning: string | undefined;
+    }>;
+    changes(request: z.infer<typeof changesRequest>, signal: AbortSignal): Promise<{
+        run: string | undefined;
+        log: {
+            entries: {
+                at: string;
+                stage: "failed" | "collect" | "extract" | "review" | "done" | "cancelled" | "read" | "reextract" | "extracted" | "merge" | "publish";
+                target?: {
+                    session: string;
+                    turn: number;
+                } | undefined;
+                index?: number | undefined;
+                total?: number | undefined;
+                skippedItems?: string[] | undefined;
+                skippedBackgroundCandidates?: number | undefined;
+            }[];
+            turns: {
+                session: string;
+                turn: number;
+                preview: string;
+            }[];
+        } | null;
+        version: `${string}-${string}-${string}-${string}-${string}`;
+        snapshot: `${string}-${string}-${string}-${string}-${string}`;
+    }>;
     checkUpdate(request: UpdateCheckRequest, signal: AbortSignal): Promise<{
         currentVersion: string;
         latestVersion: string | null;
@@ -26,6 +61,8 @@ export declare class DreamingUiBridge extends TypertRemoteService {
         error: string | null;
     }>;
     snapshot(request: ProjectRequest, signal: AbortSignal): Promise<{
+        moreHistory: number | null;
+        historyWarning: string | undefined;
         settings: {
             reasoningEffort: "low" | "high" | "max" | "off";
             turnConcurrency: number;
@@ -38,6 +75,7 @@ export declare class DreamingUiBridge extends TypertRemoteService {
             verify: boolean;
         };
         usage: {
+            incomplete?: true | undefined;
             totals: {
                 calls: number;
                 unknownCalls: number;
@@ -47,7 +85,8 @@ export declare class DreamingUiBridge extends TypertRemoteService {
                 cachedTokens: number;
                 reasoningTokens: number;
             };
-            groups: ({
+            groups: {
+                sessionIds: string[];
                 calls: number;
                 unknownCalls: number;
                 promptTokens: number;
@@ -55,14 +94,43 @@ export declare class DreamingUiBridge extends TypertRemoteService {
                 totalTokens: number;
                 cachedTokens: number;
                 reasoningTokens: number;
-            } & {
-                sessionIds: string[];
-            })[];
+            }[];
+        } | {
+            totals: {
+                calls: number;
+                unknownCalls: number;
+                promptTokens: number;
+                completionTokens: number;
+                totalTokens: number;
+                cachedTokens: number;
+                reasoningTokens: number;
+            };
+            groups: never[];
+            incomplete: boolean;
         };
+        activeRunId: string | undefined;
+        runResult: {
+            revision: number;
+            processedSessions: number;
+            created: number;
+            updated: number;
+            retired: number;
+            unchanged: boolean;
+            sessionsRead: number;
+            eventsSelected: number;
+            deferred: boolean;
+            reviewDecisions?: {
+                item: string;
+                approved: boolean;
+                reason: string;
+                title: string;
+            }[] | undefined;
+        } | undefined;
         runLog: {
             at: string;
-            stage: "failed" | "collect" | "extract" | "validate" | "review" | "save" | "done" | "unchanged";
+            stage: "failed" | "collect" | "extract" | "validate" | "review" | "save" | "done" | "unchanged" | "cancelled";
             detail?: string | undefined;
+            errorCode?: string | undefined;
         }[] | undefined;
         wiki: {
             links: string[];
@@ -72,6 +140,8 @@ export declare class DreamingUiBridge extends TypertRemoteService {
         }[];
         memories: import("./core/types.ts").VisibleFact[];
         hiddenMemoryIds: string[];
+        autoRunAfterTurn: boolean;
+        autoRunIntervalMinutes: number;
         projectRoot: string;
         storageDirectory: string;
         revision: number;
@@ -83,8 +153,6 @@ export declare class DreamingUiBridge extends TypertRemoteService {
             createdAt: string;
             facts: number;
         }[];
-        autoRunAfterTurn: boolean;
-        autoRunIntervalMinutes: number;
     }>;
     runLog(request: ProjectRequest, signal: AbortSignal): Promise<{
         turns: {
@@ -94,7 +162,7 @@ export declare class DreamingUiBridge extends TypertRemoteService {
         }[];
         entries: {
             at: string;
-            stage: "failed" | "collect" | "extract" | "review" | "done" | "read" | "reextract" | "extracted" | "merge" | "publish" | "cancelled";
+            stage: "failed" | "collect" | "extract" | "review" | "done" | "cancelled" | "read" | "reextract" | "extracted" | "merge" | "publish";
             target?: {
                 session: string;
                 turn: number;
@@ -106,6 +174,9 @@ export declare class DreamingUiBridge extends TypertRemoteService {
         }[];
     } | null>;
     status(request: ProjectRequest, signal: AbortSignal): Promise<{
+        autoRunAfterTurn: boolean;
+        autoRunIntervalMinutes: number;
+        historyWarning?: string | undefined;
         projectRoot: string;
         storageDirectory: string;
         revision: number;
@@ -117,8 +188,6 @@ export declare class DreamingUiBridge extends TypertRemoteService {
             createdAt: string;
             facts: number;
         }[];
-        autoRunAfterTurn: boolean;
-        autoRunIntervalMinutes: number;
     }>;
     search(request: SearchRequest, signal: AbortSignal): Promise<import("./core/types.ts").VisibleFact[]>;
     read(request: FactRequest, signal: AbortSignal): Promise<import("./core/types.ts").VisibleFact>;
@@ -141,6 +210,10 @@ export declare class DreamingUiBridge extends TypertRemoteService {
         allowImageReview: boolean;
         verify: boolean;
     }>;
+    startRun(request: RunRequest, signal: AbortSignal): Promise<{
+        runId: `${string}-${string}-${string}-${string}-${string}`;
+    }>;
+    cancelRun(request: z.infer<typeof cancelRunRequest>, signal: AbortSignal): Promise<boolean>;
     run(request: RunRequest, signal: AbortSignal): Promise<import("./core/types.ts").RunResult & {
         sessionsRead: number;
         eventsSelected: number;
@@ -152,7 +225,7 @@ export declare class DreamingUiBridge extends TypertRemoteService {
     setLevel(request: LevelRequest, signal: AbortSignal): Promise<{
         revision: number;
     }>;
-    forget(request: FactRequest, signal: AbortSignal): Promise<{
+    forget(request: z.infer<typeof forgetRequest>, signal: AbortSignal): Promise<{
         revision: number;
     }>;
     rollback(request: RollbackRequest, signal: AbortSignal): Promise<{

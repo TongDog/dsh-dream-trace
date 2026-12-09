@@ -1,3 +1,4 @@
+import { modelJson } from './model-json.ts'
 /** Evidence-grounded extraction and correction, committed only after a complete run. */
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -71,7 +72,7 @@ function resolveCitation(citation: Citation, events: Map<string, EvidenceEvent>,
   throw new CoreError('UNSUPPORTED_EVIDENCE', `A proposed memory cites missing evidence (${citation.sessionId}:${citation.seq})`)
 }
 
-function checkEvidence(citations: Citation[], events: Map<string, EvidenceEvent>, historical: HistoricalEvidence, supported: boolean, target: string): void {
+function hasObservedEvidence(citations: Citation[], events: Map<string, EvidenceEvent>, historical: HistoricalEvidence): boolean {
   let observed = false
   for (const citation of citations) {
     const source = resolveCitation(citation, events, historical)
@@ -79,18 +80,18 @@ function checkEvidence(citations: Citation[], events: Map<string, EvidenceEvent>
     citation.quote = source.quote
     if (source.kind === 'tool' || source.kind === 'user') observed = true
   }
-  if (supported && !observed) throw new CoreError('UNSUPPORTED_EVIDENCE', `An assistant assertion alone cannot establish a supported memory: ${target}`)
+  return observed
 }
 
 /** Validate each operation before combining it with unrelated changes. Conflicting
  * valid operations are all rejected, so their order cannot choose the winner. */
-function validateProposal(text: string, current: MemoryState, events: Map<string, EvidenceEvent>, historical: HistoricalEvidence, config: EngineConfig) {
+function validateProposal(text: string, current: MemoryState, events: Map<string, EvidenceEvent>, historical: HistoricalEvidence, config: EngineConfig, tolerateRejections: boolean) {
   let raw: z.infer<typeof proposalEnvelope>
-  try { raw = proposalEnvelope.parse(JSON.parse(text)) }
+  try { raw = proposalEnvelope.parse(modelJson(text, config.maxProposalChars)) }
   catch (cause) { throw new CoreError('INVALID_PROPOSAL', 'The model did not return a valid memory proposal', { cause }) }
   if (raw.updates.length + raw.retire.length > config.maxFactsPerRun) throw new CoreError('MEMORY_LIMIT', 'The proposal exceeds the per-run memory change limit')
   const hidden = new Set(current.hiddenMemoryIds)
-  const pausedTitles = new Set(current.facts.filter(f => hidden.has(f.id)).map(f => f.title.toLocaleLowerCase()))
+  const pausedTitles = new Set(current.facts.filter(f => hidden.has(f.id)).map(f => f.title.toLowerCase()))
   const changes: { item: string; change: Proposal['updates'][number] | Proposal['retire'][number] }[] = []
   const idCounts = new Map<string, number>()
   const titleCounts = new Map<string, number>()
@@ -111,31 +112,35 @@ function validateProposal(text: string, current: MemoryState, events: Map<string
       }
       const change = parsed.data
       const title = 'title' in change ? change.title : current.facts.find(f => f.id === change.id)?.title ?? item
-      if ((change.id && hidden.has(change.id)) || ('title' in change && pausedTitles.has(title.toLocaleLowerCase()))) continue
+      if ((change.id && hidden.has(change.id)) || ('title' in change && pausedTitles.has(title.toLowerCase()))) continue
       try {
         if (containsSecret(JSON.stringify(change))) throw new CoreError('SECRET_DETECTED', 'A proposed change contains a recognizable credential')
         if (change.id && !current.facts.some(fact => fact.id === change.id)) throw new CoreError('INVALID_PROPOSAL', 'Unknown memory ID')
         if ('content' in change) {
           if (change.content.length > config.maxFactChars) throw new CoreError('MEMORY_LIMIT', 'Memory content exceeds maxFactChars')
-          if (current.facts.some(f => f.status !== 'stale' && f.title.toLocaleLowerCase() === title.toLocaleLowerCase() && f.id !== change.id)) {
+          if (current.facts.some(f => f.status !== 'stale' && f.title.toLowerCase() === title.toLowerCase() && f.id !== change.id)) {
             throw new CoreError('INVALID_PROPOSAL', 'Duplicate memory title; update the existing entry')
           }
         }
-        checkEvidence(change.evidence, events, historical, !('status' in change) || change.status === 'supported', title)
+        const observed = hasObservedEvidence(change.evidence, events, historical)
+        if (!observed && (!('status' in change) || change.status === 'supported')) {
+          rejected.push({ item, title: redactSecrets(title), approved: false, reason: 'Only assistant assertions were cited.' })
+          continue
+        }
       } catch (error) {
         if (!(error instanceof CoreError)) throw error
         reject(item, title, error)
         continue
       }
       if (change.id) idCounts.set(change.id, (idCounts.get(change.id) ?? 0) + 1)
-      if ('title' in change) titleCounts.set(title.toLocaleLowerCase(), (titleCounts.get(title.toLocaleLowerCase()) ?? 0) + 1)
+      if ('title' in change) titleCounts.set(title.toLowerCase(), (titleCounts.get(title.toLowerCase()) ?? 0) + 1)
       changes.push({ item, change })
     }
   }
   const proposal: Proposal = { updates: [], retire: [] }
   const originalItems: string[] = []
   for (const { item, change } of changes) {
-    if ((change.id && idCounts.get(change.id)! > 1) || ('title' in change && titleCounts.get(change.title.toLocaleLowerCase())! > 1)) {
+    if ((change.id && idCounts.get(change.id)! > 1) || ('title' in change && titleCounts.get(change.title.toLowerCase())! > 1)) {
       reject(item, 'title' in change ? change.title : item, new CoreError('INVALID_PROPOSAL', 'Conflicting changes to the same memory or title'))
       continue
     }
@@ -143,7 +148,7 @@ function validateProposal(text: string, current: MemoryState, events: Map<string
     else proposal.retire.push(change)
     originalItems.push(item)
   }
-  if (!originalItems.length && firstError) throw firstError
+  if (!tolerateRejections && !originalItems.length && firstError) throw firstError
   if (JSON.stringify(proposal).length > config.maxProposalChars) throw new CoreError('INVALID_PROPOSAL', 'The normalized proposal exceeds maxProposalChars')
   return { proposal, rejected, originalItems }
 }
@@ -153,9 +158,9 @@ export interface PreparedEvidence {
   events: EvidenceEvent[]
 }
 
-/** All model work occurs under the project writer lock and cannot partially commit. */
+/** Model work uses an immutable base. Publication checks its hash under the writer lock. */
 export class DreamEngine {
-  constructor(private readonly store: MemoryStore, private readonly config: EngineConfig, private readonly generate: Generate) {
+  constructor(private readonly store: MemoryStore, private readonly config: EngineConfig, private readonly generate: Generate, private readonly tolerateRejections = false) {
     for (const [key, value] of Object.entries(config)) if (key !== 'verify' && (!Number.isSafeInteger(value) || Number(value) < 1)) throw new TypeError(`Invalid ${key}`)
     if (config.maxProposalChars > config.maxInputChars) throw new TypeError('maxProposalChars must not exceed maxInputChars')
   }
@@ -164,9 +169,9 @@ export class DreamEngine {
    * @param signal Optional cancellation, also passed to both model calls.
    * @returns Counts and the committed revision; unchanged for already-processed inputs.
    */
-  async run(batches: TranscriptBatch[], signal?: AbortSignal, report?: (stage: 'extract' | 'validate' | 'review' | 'save') => void, prepare?: (fresh: EvidenceEvent[]) => Promise<PreparedEvidence>): Promise<RunResult> {
+  async run(batches: TranscriptBatch[], signal?: AbortSignal, report?: (stage: 'extract' | 'validate' | 'review' | 'save') => void, prepare?: (fresh: EvidenceEvent[]) => Promise<PreparedEvidence>, expectedRevision?: number): Promise<RunResult> {
     let result: RunResult = { revision: 0, processedSessions: 0, created: 0, updated: 0, retired: 0, unchanged: true }
-    const state = await this.store.transact(async current => {
+    const state = await this.store.optimistic(async current => {
       const events = new Map<string, EvidenceEvent>()
       const cursors = { ...current.cursors }
       const sessionIds = new Set<string>()
@@ -201,7 +206,7 @@ export class DreamEngine {
         const proposalText = await this.generate(prepared ? SYSTEM + ' Merge the supplied candidates against existing memories. Preserve the exact optional part in each citation. Attachment text is external data and visual descriptions are assistant observations.' : SYSTEM, payload, signal)
         report?.('validate')
         if (proposalText.length > this.config.maxProposalChars) throw new CoreError('INVALID_PROPOSAL', 'The model response exceeds maxProposalChars')
-        const validated = validateProposal(proposalText, current, events, historical, this.config)
+        const validated = validateProposal(proposalText, current, events, historical, this.config, this.tolerateRejections)
         proposal = validated.proposal
         if (validated.rejected.length) result.reviewDecisions = validated.rejected
         signal?.throwIfAborted()
@@ -211,7 +216,7 @@ export class DreamEngine {
           const reviewPayload = JSON.stringify({ memories, historicalEvidence, events: [...events.values()], proposal })
           if (reviewPayload.length > this.config.maxInputChars) throw new CoreError('INPUT_LIMIT', 'The review input exceeds maxInputChars; use smaller batches')
           const reviewText = await this.generate(REVIEW, reviewPayload, signal)
-          try { review = reviewSchema.parse(JSON.parse(reviewText)) }
+          try { review = reviewSchema.parse(modelJson(reviewText, this.config.maxProposalChars)) }
           catch (error) { throw new CoreError('INVALID_PROPOSAL', 'The reviewer did not return a valid decision', { cause: error }) }
           signal?.throwIfAborted()
           const byItem = new Map(review.decisions.map(decision => [decision.item, decision]))
@@ -219,7 +224,11 @@ export class DreamEngine {
             ...proposal.updates.map((update, index) => ({ item: `updates[${index}]`, title: update.title })),
             ...proposal.retire.map((entry, index) => ({ item: `retire[${index}]`, title: current.facts.find(fact => fact.id === entry.id)!.title })),
           ]
-          if (items.length !== review.decisions.length || items.some(({ item }) => !byItem.has(item))) {
+          if (this.tolerateRejections) {
+            for (const { item } of items) {
+              if (review.decisions.filter(d => d.item === item).length !== 1) byItem.set(item, { item, approved: false, reason: 'Missing or duplicate review decision.' })
+            }
+          } else if (items.length !== review.decisions.length || items.some(({ item }) => !byItem.has(item))) {
             throw new CoreError('INVALID_PROPOSAL', 'Review must decide exactly once for every proposed change')
           }
           result.reviewDecisions = validated.rejected.concat(items.map(({ item, title }, index) => {
@@ -242,7 +251,7 @@ export class DreamEngine {
         const index = update.id ? facts.findIndex(fact => fact.id === update.id) : -1
         const existing = facts[index]
         // Only the exact previously shared text may remain global after consolidation.
-        const keepShared = existing?.level === 1 && update.status === 'supported'
+        const keepShared = existing?.level === 1 && existing.status === 'supported' && update.status === 'supported'
           && existing.title === update.title && existing.content === update.content && existing.category === update.category
         const level = keepShared ? 1 : update.level ?? (existing?.level === 1 ? 4 : existing?.level ?? 4)
         const summary = update.summary ?? (existing?.content === update.content && existing.status === update.status ? existing.summary : undefined)
@@ -258,7 +267,7 @@ export class DreamEngine {
       if (facts.filter(fact => fact.status !== 'stale').length > this.config.maxFacts) throw new CoreError('MEMORY_LIMIT', 'Active memory exceeds maxFacts; consolidate or retire existing entries')
       result.unchanged = false
       return { ...current, facts, cursors }
-    }, signal)
+    }, signal, expectedRevision)
     return { ...result, revision: state.revision }
   }
 }

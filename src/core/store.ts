@@ -1,18 +1,39 @@
+import { gzip, gunzip } from 'node:zlib'
+import { promisify } from 'node:util'
 /** Immutable JSON revisions with one atomic, checksummed current pointer. */
 import { createHash, randomUUID } from 'node:crypto'
 import fs, { type BigIntStats, type PathLike } from 'node:fs'
-import { mkdir, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises'
+import { mkdir, open, readdir, readFile, realpath, rename, stat, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import lockfile from 'proper-lockfile'
 import { z } from 'zod'
 import { agentFacts, CoreError, levelSchema, stateSchema, type MemoryLevel, type MemoryState, type VisibleFact } from './types.ts'
 
 const pointerSchema = z.object({ revision: z.number().int().positive(), hash: z.string().regex(/^[a-f0-9]{64}$/) }).strict()
+function storageError(error: unknown, message: string): CoreError {
+  if (error instanceof CoreError) return error
+  const code = (error as NodeJS.ErrnoException)?.code
+  if (code === 'EPERM' || code === 'EACCES') return new CoreError('STORAGE_PERMISSION', message + ' (permission denied)', { cause: error })
+  if (code && code !== 'ENOENT') return new CoreError('STORAGE_IO', message + ' (' + code + ')', { cause: error })
+  return new CoreError('CORRUPT_STORE', message, { cause: error })
+}
 function missing(error: unknown): boolean { return error instanceof Error && 'code' in error && error.code === 'ENOENT' }
 const digest = (text: string) => createHash('sha256').update(text).digest('hex')
+const compress = promisify(gzip)
+const decompress = promisify(gunzip)
+type RevisionSummary = { revision: number; createdAt: string; facts: number }
+type Link = { revision: number; hash: string }
 const writers = new Set<string>()
 
 /** One store belongs to exactly one canonical project. Reads see either entire revision. */
+export interface Decision {
+  action: 'level' | 'visibility' | 'forget' | 'rollback'
+  actor: 'owner' | 'tool'
+  sessionId?: string
+  id?: string
+  value?: number | boolean
+}
+
 export class MemoryStore {
   constructor(public readonly directory: string, public readonly projectId: string) {
     if (!projectId || projectId.length > 256) throw new TypeError('Invalid projectId')
@@ -26,14 +47,27 @@ export class MemoryStore {
 
   private async loadRevision(revision: number, hash: string): Promise<MemoryState> {
     try {
-      const text = await readFile(this.path(revision), 'utf8')
+      const path = this.path(revision)
+      const text = await readFile(path, 'utf8').catch(async error => {
+        if (!missing(error)) throw error
+        const packed = await readFile(path + '.gz')
+        try { return (await decompress(packed)).toString('utf8') }
+        catch (cause) { throw new CoreError('CORRUPT_STORE', 'Invalid compressed revision ' + revision, { cause }) }
+      })
       if (digest(text) !== hash) throw new Error('Revision checksum differs')
-      const state = stateSchema.parse(JSON.parse(text))
+      const raw = JSON.parse(text)
+      if (Number.isInteger(raw?.schemaVersion) && raw.schemaVersion > 1) throw new CoreError('UNSUPPORTED_VERSION', 'Unsupported memory format version ' + raw.schemaVersion)
+      const parsed = stateSchema.safeParse(raw)
+      if (!parsed.success) {
+        if (parsed.error.issues.some(issue => issue.code === 'unrecognized_keys')) throw new CoreError('UNSUPPORTED_VERSION', 'Memory revision contains unsupported fields')
+        throw parsed.error
+      }
+      const state = parsed.data
       if (state.projectId !== this.projectId || state.revision !== revision || (state.parentRevision !== null && state.parentRevision >= revision)) throw new Error('Revision identity differs')
       if ((state.parentRevision === null) !== (state.parentHash === null)) throw new Error('Revision history pointer differs')
       if (new Set(state.facts.map(fact => fact.id)).size !== state.facts.length) throw new Error('Duplicate memory identifiers')
       return state
-    } catch (error) { throw new CoreError('CORRUPT_STORE', `Cannot validate memory revision ${revision}`, { cause: error }) }
+    } catch (error) { throw storageError(error, `Cannot validate memory revision ${revision}`) }
   }
 
   private async pointer() {
@@ -48,10 +82,10 @@ export class MemoryStore {
       const pointer = await this.pointer()
       if (!pointer) return { state: this.empty(), hash: null }
       return { state: await this.loadRevision(pointer.revision, pointer.hash), hash: pointer.hash }
-    } catch (error) { throw new CoreError('CORRUPT_STORE', 'Cannot validate current memory pointer', { cause: error }) }
+    } catch (error) { throw storageError(error, 'Cannot validate current memory pointer') }
   }
 
-  private sharedCache?: { hash: string; facts: VisibleFact[] }
+  private sharedCache?: { revision: number; hash: string; facts: VisibleFact[] }
 
   /** Only re-read an enabled sibling's revision when its current pointer changes. */
   async sharedFacts(): Promise<VisibleFact[]> {
@@ -59,20 +93,26 @@ export class MemoryStore {
     if (!pointer) return []
     if (this.sharedCache?.hash !== pointer.hash) {
       const state = await this.loadRevision(pointer.revision, pointer.hash)
-      const facts: VisibleFact[] = []
-      for (const fact of agentFacts(state)) {
-        if (fact.level !== 1 || fact.status !== 'supported') continue
-        const id = 'shared:' + digest(JSON.stringify([this.projectId, fact.id]))
-        facts.push({ id, title: fact.title, content: fact.content, category: fact.category,
-          createdAt: fact.createdAt, updatedAt: fact.updatedAt, level: 1, status: 'supported', inherited: true, sources: [] })
-      }
-      this.sharedCache = { hash: pointer.hash, facts }
+      const facts = this.sharedFrom(state)
+      this.sharedCache = { revision: pointer.revision, hash: pointer.hash, facts }
     }
     return structuredClone(this.sharedCache.facts)
   }
 
-  async setLevel(id: string, level: MemoryLevel, expectedRevision: number | undefined, signal?: AbortSignal): Promise<MemoryState> {
+  sharedFrom(state: MemoryState): VisibleFact[] {
+    const facts: VisibleFact[] = []
+    for (const fact of agentFacts(state)) {
+      if (fact.level !== 1 || fact.status !== 'supported') continue
+      const id = 'shared:' + digest(JSON.stringify([this.projectId, fact.id]))
+      facts.push({ id, title: fact.title, content: fact.content, category: fact.category,
+        createdAt: fact.createdAt, updatedAt: fact.updatedAt, level: 1, status: 'supported', inherited: true, sources: [] })
+    }
+    return facts
+  }
+
+  async setLevel(id: string, level: MemoryLevel, expectedRevision: number | undefined, signal?: AbortSignal, sessionId?: string): Promise<MemoryState> {
     levelSchema.parse(level)
+    if (sessionId !== undefined && level === 1) throw new Error('Only the owner can share memory from the Dreaming panel.')
     return this.transact(async current => {
       const fact = current.facts.find(item => item.id === id)
       if (!fact) throw new CoreError('NOT_FOUND', 'Change the memory level in its source project.')
@@ -85,13 +125,42 @@ export class MemoryStore {
       fact.level = level
       fact.updatedAt = new Date().toISOString()
       return current
-    }, signal)
+    }, signal, undefined, { action: 'level', actor: sessionId === undefined ? 'owner' : 'tool', sessionId, id, value: level })
   }
 
   /** @returns The current immutable snapshot, or empty state before the first commit. */
   async read(): Promise<MemoryState> { return (await this.current()).state }
 
-  private async atomicWrite(path: string, text: string, publishes = false): Promise<void> {
+  async optimistic(operation: (base: MemoryState) => Promise<MemoryState | null>, signal?: AbortSignal, expectedRevision?: number): Promise<MemoryState> {
+    signal?.throwIfAborted()
+    const base = await this.current()
+    if (expectedRevision !== undefined && expectedRevision !== base.state.revision) throw new CoreError('REVISION_CONFLICT', 'Memory changed during evidence collection.')
+    const replacement = await operation(base.state)
+    signal?.throwIfAborted()
+    if (replacement === null) return base.state
+    return this.transact(async () => replacement, signal, base.hash)
+  }
+
+  async saveSettings(settings: object, signal: AbortSignal) {
+    await this.transact(async () => {
+      const path = join(this.directory, 'settings.json')
+      let previous: string | null = null
+      try {
+        const saved = JSON.parse(await readFile(path, 'utf8'))
+        if (saved.version !== undefined && saved.version !== 1) throw new CoreError('UNSUPPORTED_VERSION', 'Unsupported settings version ' + saved.version)
+        previous = saved.decisionId ?? null
+      } catch (error) { if (!missing(error)) throw error }
+      const decisionId = randomUUID()
+      const audit = join(this.directory, 'decisions')
+      await mkdir(audit, { recursive: true, mode: 0o700 })
+      await this.atomicWrite(join(audit, decisionId + '.json'), JSON.stringify({ version: 1, decisionId, previous, action: 'settings', actor: 'owner', at: new Date().toISOString(), settings }))
+      signal.throwIfAborted()
+      await this.atomicWrite(path, JSON.stringify({ version: 1, settings, decisionId }) + '\n', true)
+      return null
+    }, signal)
+  }
+
+  private async atomicWrite(path: string, text: string | Buffer, publishes = false): Promise<void> {
     const temporary = `${path}.${randomUUID()}.tmp`
     let renamed = false
     try {
@@ -118,7 +187,7 @@ export class MemoryStore {
    * @param signal Abort before publication; the caller also passes it to model requests.
    * @returns The published state.
    */
-  async transact(operation: (current: MemoryState) => Promise<MemoryState | null>, signal?: AbortSignal): Promise<MemoryState> {
+  async transact(operation: (current: MemoryState) => Promise<MemoryState | null>, signal?: AbortSignal, expectedHash?: string | null, decision?: Decision): Promise<MemoryState> {
     signal?.throwIfAborted()
     await mkdir(this.directory, { recursive: true, mode: 0o700 })
     const canonical = await realpath(this.directory)
@@ -166,6 +235,7 @@ export class MemoryStore {
         }
       }
       const committed = await this.current()
+      if (expectedHash !== undefined && expectedHash !== committed.hash) throw new CoreError('REVISION_CONFLICT', 'Memory changed during inference. Review current memory before retrying.')
       const previous = committed.state
       const replacement = await operation(structuredClone(previous))
       if (replacement === null) return previous
@@ -173,6 +243,14 @@ export class MemoryStore {
       await assertLock()
       const next = stateSchema.parse({ ...replacement, projectId: this.projectId, schemaVersion: 1, revision: previous.revision + 1, parentRevision: previous.revision || null, parentHash: committed.hash, createdAt: new Date().toISOString() })
       const text = JSON.stringify(next, null, 2) + '\n'
+      if (decision) {
+        const audit = join(this.directory, 'decisions')
+        await mkdir(audit, { recursive: true, mode: 0o700 })
+        const hash = digest(text)
+        await this.atomicWrite(join(audit, next.revision + '-' + hash + '.json'), JSON.stringify({
+          version: 1, at: next.createdAt, baseHash: committed.hash, hash, revision: next.revision, ...decision,
+        }))
+      }
       await this.atomicWrite(this.path(next.revision), text)
       signal?.throwIfAborted()
       await assertLock()
@@ -186,6 +264,84 @@ export class MemoryStore {
         if (!heartbeatReleased) throw new CoreError(published ? 'COMMIT_UNKNOWN' : 'BUSY', published ? 'Memory was published but the writer lock could not be released; inspect current state before retrying' : 'The writer lock could not be released', { cause: error })
       } finally { writers.delete(canonical) }
     }
+  }
+
+  private history?: { head: string; rows: RevisionSummary[]; next: Link | null; warning?: string }
+  private historyTask: Promise<unknown> = Promise.resolve()
+
+  // Only verified ancestors can enter the index. Reads are serialized to avoid
+  // two tabs extending the same prefix twice.
+  historyPage(offset = 0, limit = 50, expectedRevision?: number) {
+    const read = this.historyTask.then(() => this.readHistoryPage(offset, limit, expectedRevision))
+    this.historyTask = read.catch(() => {})
+    return read
+  }
+
+  private async readHistoryPage(offset: number, limit: number, expectedRevision?: number) {
+    const pointer = await this.pointer()
+    if (expectedRevision !== undefined && expectedRevision !== (pointer?.revision ?? 0)) throw new CoreError('REVISION_CONFLICT', 'History changed; refresh the project before loading more versions.')
+    if (!pointer) return { items: [] as RevisionSummary[], next: null, warning: undefined }
+    if (this.history?.head !== pointer.hash) {
+      const state = await this.loadRevision(pointer.revision, pointer.hash)
+      const row = { revision: state.revision, createdAt: state.createdAt, facts: state.facts.length }
+      if (this.history && this.history.head === state.parentHash) {
+        this.history.head = pointer.hash
+        this.history.rows.unshift(row)
+      } else this.history = { head: pointer.hash, rows: [row], next: state.parentHash && state.parentRevision ? { hash: state.parentHash, revision: state.parentRevision } : null }
+    }
+    const index = this.history
+    while (index.next && index.rows.length < offset + limit) {
+      const link = index.next
+      try {
+        const state = await this.loadRevision(link.revision, link.hash)
+        index.warning = undefined
+        index.rows.push({ revision: state.revision, createdAt: state.createdAt, facts: state.facts.length })
+        index.next = state.parentRevision && state.parentHash ? { revision: state.parentRevision, hash: state.parentHash } : null
+      } catch (error) {
+        index.warning = String(error)
+        break
+      }
+    }
+    return { items: index.rows.slice(offset, offset + limit), next: !index.warning && (index.rows.length > offset + limit || index.next) ? offset + limit : null, warning: index.warning }
+  }
+
+  invalidateHistory(revision: number) {
+    if (this.sharedCache?.revision === revision) this.sharedCache = undefined
+    if (!this.history || revision > (this.history.rows[0]?.revision ?? 0)) return false
+    this.history = undefined
+    this.sharedCache = undefined
+    return true
+  }
+
+  /** Archive verified old snapshots. Publish the gzip atomically before removing
+   * the identical plain bytes, so simultaneous readers always have a source. */
+  private archivedThrough = 0
+  async archiveHistory(signal?: AbortSignal) {
+    const pointer = await this.pointer()
+    if (!pointer || pointer.revision - 32 <= this.archivedThrough) return
+    const through = pointer.revision - 32
+    const revisions: number[] = []
+    if (!this.archivedThrough) {
+      // On restart plain files can be interleaved with completed archives.
+      for (const file of await readdir(this.directory)) {
+        const match = /^revision-(\d+)\.json$/.exec(file)
+        if (match && Number(match[1]) <= through) revisions.push(Number(match[1]))
+      }
+    } else {
+      for (let revision = this.archivedThrough + 1; revision <= through; revision++) revisions.push(revision)
+    }
+    for (const revision of revisions) {
+      signal?.throwIfAborted()
+      const path = this.path(revision)
+      let original: Buffer
+      try { original = await readFile(path) }
+      catch (error) { if (missing(error)) continue; throw error }
+      const packed = await compress(original)
+      if (!(await decompress(packed)).equals(original)) throw new Error('Revision archive verification failed')
+      await this.atomicWrite(path + '.gz', packed)
+      try { await unlink(path) } catch (error) { if (!missing(error)) throw error }
+    }
+    this.archivedThrough = through
   }
 
   /** @returns Committed revisions, newest first. Orphaned interrupted writes are excluded. */
@@ -205,14 +361,18 @@ export class MemoryStore {
    * @param signal Optional cancellation.
    * @returns The newly published revision.
    */
-  async rollback(revision: number, signal?: AbortSignal): Promise<MemoryState> {
+  async rollback(revision: number, signal?: AbortSignal, sessionId?: string): Promise<MemoryState> {
     return this.transact(async current => {
       let target = current
       while (target.revision !== revision && target.parentRevision !== null && target.parentHash !== null) target = await this.loadRevision(target.parentRevision, target.parentHash)
       if (target.revision !== revision || revision < 1) throw new CoreError('NOT_FOUND', `Committed revision ${revision} does not exist`)
+      if (sessionId !== undefined && target.facts.some(f => f.level === 1 && f.status === 'supported' &&
+        !current.facts.some(now => now.id === f.id && now.level === 1 && now.status === 'supported' && now.content === f.content && now.title === f.title && now.category === f.category))) {
+        throw new Error('Restoring previously shared content requires the owner panel.')
+      }
       // Rolling back learned content must not undo a user’s current visibility choices.
       return { ...target, hiddenMemoryIds: current.hiddenMemoryIds }
-    }, signal)
+    }, signal, undefined, { action: 'rollback', actor: sessionId === undefined ? 'owner' : 'tool', sessionId, value: revision })
   }
 
   /** Remove one fact from current memory; earlier revisions retain it for explicit rollback.
@@ -220,10 +380,12 @@ export class MemoryStore {
    * @param signal Optional cancellation.
    * @returns The new current state. Processing cursors stay unchanged.
    */
-  async forget(id: string, signal?: AbortSignal): Promise<MemoryState> {
+  async forget(id: string, signal?: AbortSignal, expectedRevision?: number, sessionId?: string): Promise<MemoryState> {
     return this.transact(async current => {
+      if (expectedRevision !== undefined && expectedRevision !== current.revision) throw new CoreError('REVISION_CONFLICT', 'Memory changed; refresh before removing it.')
+      if (id.startsWith('shared:')) throw new CoreError('NOT_FOUND', 'Pause inherited memory here or remove it in its source project.')
       if (!current.facts.some(fact => fact.id === id)) throw new CoreError('NOT_FOUND', `Memory ${id} does not exist`)
       return { ...current, facts: current.facts.filter(fact => fact.id !== id) }
-    }, signal)
+    }, signal, undefined, { action: 'forget', actor: sessionId === undefined ? 'owner' : 'tool', sessionId, id })
   }
 }
