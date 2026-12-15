@@ -7,7 +7,7 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { redactSecrets } from './core/security.ts'
-import { previewCost, type TurnBatch, type TurnEvent } from './turn-preview.ts'
+import { previewCost, turnLabel, type TurnBatch, type TurnEvent } from './turn-preview.ts'
 
 /** Query-only dependencies keep collection independent from a live Agent. */
 export type TranscriptQuery = Pick<SessionQueryEngine, 'listSessions' | 'readSession'>
@@ -70,6 +70,19 @@ export async function collectTranscripts(query: TranscriptQuery, options: Transc
 }
 
 type TranscriptScope = Pick<TranscriptOptions, 'projectRoot' | 'sessionIds' | 'cursors'>
+
+/** List the whole manual selection from the same frozen snapshots used by bounded batches. */
+export async function listPendingTurns(query: TranscriptQuery, scope: TranscriptScope, signal?: AbortSignal) {
+  const turns: ReturnType<typeof turnLabel>[] = []
+  await scanTranscripts(query, {
+    ...scope, maxChars: Infinity, maxSessions: Infinity, maxEvents: Infinity,
+    // Leave read/cursor errors for the batch that owns them so earlier batches can still commit.
+    onBlocked: () => {},
+  }, signal, events => {
+    if (events.length) turns.push(turnLabel(events))
+  })
+  return turns
+}
 
 /** Estimate pending visible text locally. Skip prompts, binary attachments and model output costs. */
 export async function estimateTranscriptTokens(query: TranscriptQuery, scope: TranscriptScope, signal?: AbortSignal) {

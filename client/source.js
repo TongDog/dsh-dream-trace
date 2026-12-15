@@ -47,7 +47,36 @@ window.__ModuleLoader__.load({
 .dreaming-switch{appearance:none;flex:none;width:36px;height:22px;border:0.5px solid var(--dsw-alias-label-secondary);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-module-platform);margin:0;cursor:pointer}.dreaming-switch:before{content:"";display:block;width:14px;height:14px;margin:3px;border-radius:50%;background:var(--dsw-alias-label-secondary)}.dreaming-switch:checked{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}.dreaming-switch:checked:before{transform:translateX(14px);background:var(--dsw-alias-bg-base)}.dreaming-switch:disabled{opacity:.55;cursor:default}
 @media(forced-colors:active){.dreaming-switch{appearance:auto}.dreaming-switch:before{display:none}}
 .dreaming-empty{padding:42px 22px;text-align:center;border:0.5px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-secondary)}.dreaming-empty strong{display:block;color:var(--dsw-alias-label-primary);margin-bottom:8px}.dreaming-empty svg{margin-bottom:12px}.dreaming-message{padding:12px 15px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-module-platform);margin-bottom:14px;overflow-wrap:anywhere}.dreaming-error{color:var(--dsw-alias-state-error-primary)}.dreaming-confirm{margin-top:15px;padding:15px;border:0.5px solid var(--dsw-alias-state-warn-primary);border-radius:var(--dsw-radius-md)}.dreaming-confirm .dreaming-actions{margin-top:12px}.dreaming-history{display:grid;gap:10px}.dreaming-history-row{display:flex;align-items:center;gap:18px;justify-content:space-between;padding:16px 20px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}.dreaming-history-row strong{font-size:var(--dreaming-body-size)}.dreaming-history-row .dreaming-muted{margin-top:3px}.dreaming-caption{margin:14px 0!important}.dreaming-spin{display:inline-block;animation:dreaming-pulse 1.4s ease-in-out infinite}@keyframes dreaming-pulse{50%{opacity:.4}}@media(prefers-reduced-motion:reduce){.dreaming-spin{animation:none}}@container(max-width:720px){.dreaming-workspace{grid-template-columns:1fr}.dreaming-list{max-height:380px}.dreaming-stats{gap:8px}.dreaming-stat{padding:12px}.dreaming-top .dreaming-actions{flex-wrap:wrap}}@container(max-width:480px){.dreaming-stats{grid-template-columns:repeat(2,1fr)}.dreaming-history-row{align-items:flex-start;flex-wrap:wrap}}
-.dreaming-turns,.dreaming-stage-log{margin:10px 0 20px;padding-inline-start:22px;overflow-wrap:anywhere}.dreaming-turns li,.dreaming-stage-log li{margin:6px 0}.dreaming-stage-log time{font-variant-numeric:tabular-nums}
+.dreaming-progress,.dreaming-turn-session{font-variant-numeric:tabular-nums}
+.dreaming-progress .dreaming-row,.dreaming-turn-session .dreaming-row{justify-content:space-between;flex-wrap:wrap;gap:4px 14px}
+.dreaming-progress progress{display:block;width:100%;height:10px;margin:7px 0;accent-color:var(--accent)}
+.dreaming-progress[data-stage=failed] progress{accent-color:var(--dsw-alias-state-error-primary)}
+.dreaming-progress[data-stage=cancelled] progress{accent-color:var(--quiet)}
+.dreaming-turn-session{border:1px solid var(--line);border-radius:var(--dsw-radius-md);margin-bottom:12px;overflow:hidden}
+.dreaming-turn-session summary,.dreaming-message summary{cursor:pointer}
+.dreaming-turn-session>summary{padding:10px 14px;background:var(--wash)}
+.dreaming-turn-session>summary .dreaming-row{display:inline-flex;width:calc(100% - 24px);vertical-align:top}
+.dreaming-turn-session .dreaming-count{white-space:nowrap;color:var(--accent)}
+.dreaming-turns,.dreaming-stage-log{list-style:none;margin:0;padding:0;overflow-wrap:anywhere}
+.dreaming-turns>li{border-top:1px solid var(--line)}
+.dreaming-turn-line{display:grid;grid-template-columns:86px minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;font-size:var(--dreaming-intro-size);padding:10px 14px}
+.dreaming-turn-line strong{display:flex;align-items:center;gap:10px;font-weight:500}
+.dreaming-turn-line strong:before{content:'';width:5px;height:5px;border:solid transparent;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+summary.dreaming-turn-line strong:before{border-color:var(--quiet)}
+details[open]>summary.dreaming-turn-line strong:before{transform:rotate(45deg)}
+summary.dreaming-turn-line:hover{background:var(--wash)}
+.dreaming-turn-line .dreaming-badge{white-space:nowrap}
+.dreaming-turn-line[data-stage=extracted] .dreaming-badge{color:var(--dsw-alias-state-success-primary)}
+.dreaming-turn-line[data-stage=failed] .dreaming-badge{color:var(--dsw-alias-state-error-primary)}
+.dreaming-turn-line:is([data-stage=extract],[data-stage=read],[data-stage=reextract]) .dreaming-badge{background:var(--wash);color:var(--accent)}
+.dreaming-turns .dreaming-stage-log{color:var(--quiet);margin:0 14px 10px 112px}
+.dreaming-stage-log li{display:flex;gap:12px;margin:6px 0;font-size:var(--dreaming-small-size)}
+.dreaming-stage-log time{font-variant-numeric:tabular-nums;color:var(--quiet);flex:none}
+@container(max-width:600px){
+  .dreaming-turn-line{grid-template-columns:1fr auto}
+  .dreaming-turn-line .dreaming-muted{grid-row:2;grid-column:1/-1}
+  .dreaming-turns .dreaming-stage-log{margin-left:14px}
+}
 .dreaming-version{font-size:var(--dreaming-small-size);color:var(--dsw-alias-label-secondary);white-space:nowrap}
 .dreaming-update{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border-color:var(--dsw-alias-brand-primary)}.dreaming-update>div{min-width:0}.dreaming-update p{margin-top:4px!important}.dreaming-update .dreaming-actions{margin-left:auto}.dreaming-update a{text-decoration:none;display:inline-flex;align-items:center}.dreaming-update-note{overflow-wrap:anywhere;margin-bottom:12px!important}
 .dreaming-page{
@@ -226,26 +255,82 @@ window.__ModuleLoader__.load({
             h('span', { 'aria-hidden': true, style: { display: 'inline-block', width: 10, height: 10, marginRight: 8, background: colors[i % colors.length] } }),
             `${part.label}: ${part.value.toLocaleString()} (${(part.value / sum * 100).toFixed(1)}%)`)))))
     }
+    function summarizeRun(log) {
+      const latest = log.entries.at(-1);
+      const stopped = ['failed', 'cancelled'].includes(latest?.stage);
+      const groups = new Map();
+      const stages = [];
+      for (const turn of log.turns) {
+        if (!groups.has(turn.session)) groups.set(turn.session, new Map());
+        groups.get(turn.session).set(turn.turn, { ...turn, entries: [] });
+      }
+      for (const entry of log.entries) {
+        const target = entry.target;
+        if (target) groups.get(target.session)?.get(target.turn)?.entries.push(entry);
+        else stages.push(entry);
+      }
+      let completed = 0, total = 0;
+      const sessions = Array.from(groups, ([session, items]) => {
+        const turns = [...items.values()].sort((a, b) => a.turn - b.turn);
+        let count = 0;
+        for (const turn of turns) {
+          turn.stage = turn.entries.at(-1)?.stage ?? 'queued';
+          if (turn.stage === 'extracted') count++;
+          else if (stopped && turn.stage !== 'failed') turn.stage = 'cancelled';
+        }
+        completed += count;
+        total += turns.length;
+        return { session, turns, completed: count };
+      });
+      return { latest, sessions, stages, completed, total };
+    }
+    function RunProgress({ log, last, t }) {
+      const { latest, completed, total = 0, stages } = log ?? {};
+      const stage = latest?.stage ?? last?.stage;
+      const finished = stage === 'done' || stage === 'unchanged';
+      const stopped = stage === 'failed' || stage === 'cancelled';
+      // Reserve the last 10% for the final batch. Intermediate reviews must not fill the bar.
+      let value = stopped ? 0 : undefined;
+      if (finished) value = 100;
+      else if (total) {
+        value = 90 * completed / total;
+        const phase = stopped ? stages.at(-2)?.stage : stage;
+        if (completed === total && phase === 'review') value = 95;
+        if (completed === total && phase === 'publish') value = 98;
+      }
+      let status = stage ? 'runStage.' + stage : 'running';
+      if (finished && last?.stage === 'unchanged') status = 'runStage.unchanged';
+      if (latest && !finished && !stopped) status = 'stage.' + (stage === 'extracted' && completed < total ? 'extract' : stage);
+      return h('div', { className: 'dreaming-progress', 'data-stage': stage },
+        h('div', { className: 'dreaming-row', role: 'status' },
+          h('strong', { className: stage === 'failed' ? 'dreaming-error' : '' }, t(status)),
+          total > 0 && h('span', { className: 'dreaming-small' }, `${t('extractedTurns')} ${completed} / ${total}`)),
+        h('progress', { max: 100, value, 'aria-label': t('runLog') }));
+    }
+    function StageLog({ entries, t }) {
+      return h('ol', { className: 'dreaming-stage-log' }, entries.map((entry, i) => h('li', { key: i },
+        h('time', { dateTime: entry.at }, new Date(entry.at).toLocaleTimeString()),
+        h('span', null, [t('stage.' + entry.stage), entry.index && `${entry.index}/${entry.total}`, ...(entry.skippedItems || [])].filter(Boolean).join(' · ')))));
+    }
     function RunLog({ log, t }) {
-      const latest = log?.entries.at(-1);
-      const label = item => `${item.session} · Turn ${item.turn}`;
-      const stepText = item => [t(`stage.${item.stage}`), item.index && `${item.index}/${item.total}`, item.target && label(item.target), ...(item.skippedItems || [])].filter(Boolean).join(' · ');
-      const turnStages = new Map();
-      for (const entry of log?.entries ?? []) if (entry.target) turnStages.set(label(entry.target), entry.stage);
+      function renderTurn(turn) {
+        const hasHistory = turn.entries.length > 0;
+        const line = h(hasHistory ? 'summary' : 'div', {
+          className: 'dreaming-turn-line', 'data-stage': turn.stage, title: hasHistory ? t('stageLog') : undefined,
+        }, h('strong', null, 'Turn ' + turn.turn),
+          h('span', { className: 'dreaming-muted' }, turn.preview),
+          h('span', { className: 'dreaming-badge' }, t('stage.' + turn.stage)));
+        return h('li', { key: turn.turn }, hasHistory
+          ? h('details', null, line, h(StageLog, { entries: turn.entries, t })) : line);
+      }
       return h('section', { className: 'dreaming-run-log', 'aria-label': t('runLog') },
-        latest ? h(React.Fragment, null,
-          h('h3', { role: 'status' }, stepText(latest)),
-          h('p', { className: 'dreaming-caption dreaming-muted' }, `${t('reviewTurns')} · ${log.turns.length}`),
-          log.turns.length > 0 && h('ul', { className: 'dreaming-turns' }, log.turns.map(turn => {
-            const stage = turnStages.get(label(turn)) ?? (['failed', 'cancelled'].includes(latest.stage) ? 'cancelled' : 'queued');
-            return h('li', { key: JSON.stringify([turn.session, turn.turn]) },
-              h('strong', null, label(turn)), ' ',
-              h('span', { className: 'dreaming-badge' }, t(`stage.${stage}`)),
-              turn.preview && h('p', { className: 'dreaming-muted' }, turn.preview));
-          })),
+        log?.latest ? h(React.Fragment, null,
+          log.sessions.map(({ session, turns, completed }) => h('details', { className: 'dreaming-turn-session', key: session, open: true },
+            h('summary', null, h('span', { className: 'dreaming-row' }, h('strong', null, session),
+              h('span', { className: 'dreaming-count dreaming-small' }, `${t('extractedTurns')} ${completed} / ${turns.length}`))),
+            h('ol', { className: 'dreaming-turns' }, turns.map(renderTurn)))),
           h('h3', null, t('stageLog')),
-          h('ol', { className: 'dreaming-stage-log' }, log.entries.map((entry, i) => h('li', { key: i },
-            h('time', { dateTime: entry.at }, new Date(entry.at).toLocaleTimeString()), ' · ', stepText(entry)))))
+          h(StageLog, { entries: log.stages, t }))
         : h('p', { className: 'dreaming-muted' }, t(log === undefined ? 'loading' : 'noRunLog')));
     }
     function SessionPicker({ project, call, t, onCancel, onStart, disabled }) {
@@ -460,7 +545,7 @@ window.__ModuleLoader__.load({
     }
     function Page({ t, api }) {
       const [problems, setProblems] = useState([]);
-      const [turnLog, setTurnLog] = useState(null);
+      const [turnLog, setTurnLog] = useState(undefined);
       const [connectionError, setConnectionError] = useState('');
       const [projects, setProjects] = useState(null);
       const [project, setProject] = useState('');
@@ -561,7 +646,7 @@ window.__ModuleLoader__.load({
         if (!project) return;
         const controller = new AbortController();
         let timer, after, snapshotToken, run, log;
-        setTurnLog(null);
+        setTurnLog(undefined);
         async function listen() {
           while (!controller.signal.aborted) {
             try {
@@ -571,7 +656,7 @@ window.__ModuleLoader__.load({
               run = result.run;
               if (result.log && (!log || result.log.entries.length || result.log.turns.length)) {
                 log = { entries: (log?.entries || []).concat(result.log.entries), turns: (log?.turns || []).concat(result.log.turns) };
-                setTurnLog(log);
+                setTurnLog({ ...summarizeRun(log), run });
               } else if (!result.log) { log = null; setTurnLog(null); }
               if (snapshotToken !== result.snapshot) {
                 if (!await load(project, { background: true, propagate: true })) continue;
@@ -606,8 +691,11 @@ window.__ModuleLoader__.load({
         const root = project;
         setBusy(method);
         setWikiError('');
-        if (method === 'run') setSnapshot(previous => previous && { ...previous, runResult: undefined, runLog: [] });
-        if (method === 'run') setTab('runLog');
+        if (method === 'run') {
+          setSnapshot(previous => previous && { ...previous, runResult: undefined, runLog: [] });
+          setTurnLog(undefined);
+          setTab('runLog');
+        }
         setError('');
         setNotice(null);
         setConfirmation(null);
@@ -618,6 +706,8 @@ window.__ModuleLoader__.load({
           else if (method !== 'cancelRun') setNotice({ method, value });
         } catch (e) {
           if (alive.current && currentProject.current === root) {
+            // A rejected start may leave the previous run unchanged, with no new log delta.
+            if (method === 'run') setTurnLog(current => current === undefined ? turnLog : current);
             if (method === 'organizeWiki') setWikiError(friendlyError(e));
             else setError(friendlyError(e));
           }
@@ -633,9 +723,6 @@ window.__ModuleLoader__.load({
       const log = snapshot?.runLog || [];
       const last = log.at(-1);
       const runDetail = entry => entry.errorCode === 'ACCOUNT_QUOTA' ? t('insufficientBalance') : entry.detail;
-      const stageOrder = ['collect', 'extract', 'validate', 'review', 'save', 'done'];
-      const position = last?.stage === 'unchanged' ? stageOrder.length :
-        Math.max(0, ...log.map(entry => stageOrder.indexOf(entry.stage) + 1));
       const formatDate = value => value ? new Date(value).toLocaleString() : t('never');
       const button = (text, onClick, options = {}) => h('button', { type: 'button', className: 'dreaming-button', onClick, ...options }, text);
       const badge = (kind, value) => h('span', { className: `dreaming-badge ${kind === 'status' ? value : ''}`, 'data-level': kind === 'level' ? value : undefined }, t(`${kind}.${value}`));
@@ -725,10 +812,9 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dreaming-badge' }, t('revision') + ' #' + snapshot.revision))),
         choosingSessions && project && h(SessionPicker, { key: project, project, call, t, disabled: Boolean(busy || snapshot?.running), onCancel: () => setChoosingSessions(false), onStart: sessionIds => { setChoosingSessions(false); void act('run', { sessionIds }); } }),
         snapshot && h(React.Fragment, null,
-          (tab !== 'wiki' || snapshot.running) && (last || busy === 'run') && h('section', { className: 'dreaming-message' },
-            h('strong', null, t('runLog')),
-            h('div', { role: 'status', className: last?.stage === 'failed' ? 'dreaming-error' : '' }, last ? t('runStage.' + last.stage) : t('running'), last?.errorCode === 'ACCOUNT_QUOTA' && ' · ' + runDetail(last)),
-            h('progress', { max: stageOrder.length, value: last ? position : undefined, 'aria-label': t('runLog'), style: { width: '100%' } }),
+          (tab !== 'wiki' || snapshot.running) && (turnLog?.latest || last || busy === 'run') && h('section', { className: 'dreaming-message' },
+            h(RunProgress, { log: turnLog, last, t }),
+            last?.stage === 'failed' && runDetail(last) && h('p', { className: 'dreaming-error dreaming-small' }, runDetail(last)),
             !snapshot.running && snapshot.runResult && h(RunOutcome, { result: snapshot.runResult, t }),
             last && h('details', null, h('summary', null, t('runSteps')),
               h('ol', null, log.map((entry, i) => h('li', { key: i },
@@ -738,7 +824,7 @@ window.__ModuleLoader__.load({
             key: project, settings: snapshot.settings, storageDirectory: snapshot.storageDirectory, t,
             disabled: locked || snapshot.running, onSave: settings => void act('saveSettings', { settings }),
           })),
-          tab === 'settings' ? null : tab === 'usage' ? h(UsageStats, { key: project, usage: snapshot.usage, t }) : tab === 'runLog' ? h(RunLog, { key: project, log: turnLog, t }) : tab === 'memories' ? h(MemoryLibrary, {
+          tab === 'settings' ? null : tab === 'usage' ? h(UsageStats, { key: project, usage: snapshot.usage, t }) : tab === 'runLog' ? h(RunLog, { key: turnLog?.run ?? project, log: turnLog, t }) : tab === 'memories' ? h(MemoryLibrary, {
             all, hidden, filters, selected, t, formatDate, renderDetail, empty,
             setFilters: value => { setFilters(value); setSelected(''); setConfirmation(null); },
             onSelect: id => { setSelected(id); setConfirmation(null); },

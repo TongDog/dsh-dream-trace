@@ -219,6 +219,35 @@ test('malformed model JSON and a legacy batch review leave the current revision 
   } finally { await f.cleanup() }
 })
 
+test('review recovers a missing closing quote on an item without changing decisions or repeating inference', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  const updates = Array.from({ length: 8 }, (_, i) => ({ ...proposal.updates[0], title: 'Test ' + i }))
+  const review = approve(...updates.map((_, i) => `updates[${i}]`))
+  review.decisions[3].approved = false
+  review.decisions[3].reason = 'Unsupported "claim" in updates[3], see evidence.'
+  const malformed = JSON.stringify(review, null, 2).replace('"updates[3]",', '"updates[3],')
+  const replies = [JSON.stringify({ updates }), malformed]
+  const run = await new DreamEngine(f.store, config, async () => replies.shift()!, true).run([batch])
+  assert.equal(run.created, 7)
+  assert.deepEqual(run.reviewDecisions, review.decisions.map((decision, i) => ({ ...decision, title: updates[i].title })))
+  assert.ok(!(await f.store.read()).facts.some(fact => fact.title === 'Test 3'))
+})
+
+test('review recovery still rejects invalid fields, ambiguous JSON and incomplete decisions before saving', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  const malformed = '{"decisions":[{"item":"updates[0],"approved":true,"reason":"ok"}]}'
+  for (const text of [
+    malformed.replace('true', '"true"'), malformed.replace('"ok"', '""'), malformed.replace('updates[0]', 'updates[01]'),
+    malformed + ' {}', malformed.slice(0, -1), malformed.replace('updates[0]', 'updates[1]'),
+  ]) {
+    const replies = [JSON.stringify(proposal), text]
+    await assert.rejects(new DreamEngine(f.store, config, async () => replies.shift()!).run([batch]), code('INVALID_PROPOSAL'))
+    assert.deepEqual((await f.store.read()).cursors, {})
+  }
+})
+
 test('provider failure and cancellation before publication preserve cursors and release locks', async () => {
   const f = await fixture()
   try {

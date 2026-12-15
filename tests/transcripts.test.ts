@@ -10,7 +10,7 @@ import { buildForkSeed } from '@deepseek-ai/dsh-session/fork'
 import { createAssistantMessage, createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, MessageSource } from '@deepseek-ai/dsh-llm'
 import type { SessionLogSnapshot, SessionRecord } from '@deepseek-ai/dsh-session-query'
-import { collectTranscripts, TranscriptError } from '../src/transcripts.ts'
+import { collectTranscripts, listPendingTurns, TranscriptError } from '../src/transcripts.ts'
 import type { TranscriptOptions, TranscriptQuery } from '../src/transcripts.ts'
 
 class Fixture {
@@ -130,6 +130,8 @@ test('defers whole turns at the budget and resumes without dropping evidence', a
   const second = await collectTranscripts(queryOf([f]), options(root, { maxEvents: 1, cursors: { [f.header.id]: firstEnd } }))
   assert.equal(second.batches[0].events[0].text, 'Second fact')
   assert.equal(second.deferred, false)
+  assert.deepEqual(await listPendingTurns(queryOf([f]), { projectRoot: root, cursors: { [f.header.id]: firstEnd } }),
+    [{ session: f.header.id, turn: 2, preview: 'Second fact' }])
 })
 
 test('a single oversized turn fails instead of truncating or advancing it', async t => {
@@ -160,6 +162,7 @@ test('never opens another project or workers and drops turns that cross project 
   assert.deepEqual(query.reads, ['mixed'])
   assert.equal(collected.skippedCrossProjectTurns, 1)
   assert.deepEqual(collected.batches[0].events.map(e => e.text), ['Local project fact'])
+  assert.deepEqual(await listPendingTurns(query, options(root)), [{ session: 'mixed', turn: 2, preview: 'Local project fact' }])
 })
 
 test('a symlink inside the project does not admit sessions belonging outside it', async t => {

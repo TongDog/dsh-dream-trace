@@ -22,7 +22,7 @@
     "cancelRun": "Cancel consolidation",
     "runStage.cancelled": "Run cancelled",
     "runStage.failed": "Run failed",
-    "reviewTurns": "Turns in this run",
+    "extractedTurns": "Turns extracted",
     "stageLog": "Stage history",
     "noRunLog": "No run since the host started.",
     "stage.queued": "Queued",

@@ -66,6 +66,8 @@ The header shows the installed plugin version and a **Check for updates** button
 
 The Web management API is restricted to the authenticated Harness owner; shared-session guests cannot enumerate projects or read or change memory through it. Project selection is limited to exact configured roots. The Web bridge is optional: headless and terminal profiles retain the same seven tools and background processing without a sidebar or API gateway.
 
+The **Consolidation log** groups turns by conversation. Expand a turn to see when extraction and additional reads took place. The first 90% of the progress bar tracks the fraction of turns extracted. The remaining 10% covers the final merge, review and save. Manual runs count all pending turns in the selection across batches. Automatic runs count only the current batch.
+
 ## Operations
 
 | Tool | Purpose |

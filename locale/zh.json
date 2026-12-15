@@ -22,7 +22,7 @@
     "cancelRun": "取消复盘",
     "runStage.cancelled": "复盘已取消",
     "runStage.failed": "复盘失败",
-    "reviewTurns": "本次复盘轮次",
+    "extractedTurns": "已提取轮次",
     "stageLog": "阶段记录",
     "noRunLog": "本次启动后尚未运行复盘。",
     "stage.queued": "待提取",

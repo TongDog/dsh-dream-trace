@@ -14,7 +14,7 @@ import { Config, configSchema, type ConfigInput, type DreamingConfig } from './c
 import { CoreError, DreamEngine, MemoryStore, evidenceBudget, readMemory, recallView, renderIndex, searchMemory, type MemoryLevel, type RecallView, type MemoryState, type VisibleFact, type RunResult } from './core/index.ts'
 import { attachmentReader, missingReaders } from './attachment-reader.ts'
 import { extractTurns } from './turn-extraction.ts'
-import { collectTranscripts, estimateTranscriptTokens, listProjectSessions, type TranscriptQuery } from './transcripts.ts'
+import { collectTranscripts, estimateTranscriptTokens, listPendingTurns, listProjectSessions, type TranscriptQuery } from './transcripts.ts'
 import { organizeWiki, visiblePages } from './core/wiki.ts'
 import { generateInSession, WorkerSessions } from './worker.ts'
 import { registerTools } from './tools.ts'
@@ -253,11 +253,17 @@ export class DreamingService extends Service {
       const log: RunLog = { turns: [], entries: [] }
       project.runKey = randomUUID()
       this.turnLogs.set(projectRoot, log)
-      const progress = (step: LogStep, turns?: RunLog['turns']) => {
-        if (turns) {
-          const known = new Set(log.turns.map(turn => JSON.stringify([turn.session, turn.turn])))
-          log.turns.push(...turns.filter(turn => !known.has(JSON.stringify([turn.session, turn.turn]))))
+      const knownTurns = new Set<string>()
+      const addTurns = (turns: RunLog['turns']) => {
+        for (const turn of turns) {
+          const key = JSON.stringify([turn.session, turn.turn])
+          if (knownTurns.has(key)) continue
+          knownTurns.add(key)
+          log.turns.push(turn)
         }
+      }
+      const progress = (step: LogStep, turns?: RunLog['turns']) => {
+        if (turns) addTurns(turns)
         log.entries.push({ ...step, at: new Date().toISOString() })
         project.dashboard.change(false)
         const logger = this.ctx.logger
@@ -332,6 +338,10 @@ export class DreamingService extends Service {
             projectRoot: project.root, sessionIds: selection, cursors: state.cursors, maxSessions: narrowed ? 1 : config.maxSessionsPerRun,
             maxEvents: config.maxEventsPerRun, maxChars: Math.min(available, Math.floor(engineConfig.maxInputChars * 0.6)),
           }, control)
+          if (selection && selected.deferred && !totals.deferred) {
+            addTurns(await listPendingTurns(query, { projectRoot: project.root, sessionIds: selection, cursors: state.cursors }, control))
+            project.dashboard.change(false)
+          }
           const sessionIds = selected.batches.map(batch => batch.sessionId)
           const generate = meteredGenerate(project.store.directory, sessionIds, (system, payload, innerSignal, options) =>
             generateInSession(workers, config, project.root, system, payload, innerSignal ?? control, [], options?.onResponse))

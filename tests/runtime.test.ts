@@ -529,7 +529,15 @@ test('manual event-sized batches count sessions once and freeze newly arriving t
       const text = request.messages.filter(message => message.role === 'user').flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).find(text => text.startsWith('{"'))!
       const payload = JSON.parse(text)
       if (payload.turns) {
-        if (!addedTurn) { addedTurn = true; await send(sources[0], instruction) }
+        if (!addedTurn) {
+          const log = f.ctx.dreaming.runLog(f.projectRoot)!
+          assert.deepEqual(log.turns.map(turn => [turn.session, turn.turn]), [
+            ['event-a', 1], ['event-a', 2], ['event-b', 1], ['event-b', 2],
+          ])
+          assert.equal(log.entries.filter(entry => entry.stage === 'extracted').length, 0)
+          addedTurn = true
+          await send(sources[0], instruction)
+        }
         return JSON.stringify({ candidates: [], readRequests: [] })
       }
       return JSON.stringify({ updates: [], retire: [] })
@@ -539,7 +547,9 @@ test('manual event-sized batches count sessions once and freeze newly arriving t
     assert.equal(result.sessionsRead, 2)
     assert.equal(result.eventsSelected, 8)
     assert.equal(result.deferred, false)
-    assert.equal(f.ctx.dreaming.runLog(f.projectRoot)!.turns.length, 4)
+    const log = f.ctx.dreaming.runLog(f.projectRoot)!
+    assert.equal(log.turns.length, 4)
+    assert.equal(log.entries.filter(entry => entry.stage === 'extracted').length, 4)
     const later = await f.ctx.dreaming.run(f.projectRoot, undefined, ['event-a', 'event-b'])
     assert.equal(later.processedSessions, 1)
     assert.equal(later.eventsSelected, 2, 'a newly arrived turn is left for a future run')
@@ -556,6 +566,7 @@ test('automatic runs retain one-batch budgets instead of draining all conversati
     const result = await f.ctx.dreaming.run(f.projectRoot)
     assert.equal(result.processedSessions, 1)
     assert.equal(result.deferred, true)
+    assert.equal(f.ctx.dreaming.runLog(f.projectRoot)!.turns.length, 1)
   } finally { await f.close() }
 })
 

@@ -17,6 +17,28 @@ const proposalEnvelope = proposalSchema.extend({
 
 type HistoricalEvidence = Map<string, StoredCitation[]>
 
+function parseReview(text: string, limit: number) {
+  if (text.length > limit) throw new CoreError('INVALID_PROPOSAL', 'The review response exceeds maxProposalChars')
+  let raw: unknown
+  try {
+    raw = modelJson(text, limit)
+  } catch (cause) {
+    const invalid = new CoreError('INVALID_PROPOSAL', 'The reviewer returned malformed or ambiguous JSON', { cause })
+    // Some reviewers emit "item":"updates[3], followed by the next field.
+    // Only close a complete item identifier. Never infer an approval or reason.
+    const repaired = text.replace(/([{,]\s*"item"\s*:\s*"(?:updates|retire)\[(?:0|[1-9]\d*)\])(?=\s*,\s*"(?:approved|reason)"\s*:)/g, '$1"')
+    if (repaired === text) throw invalid
+    try { raw = modelJson(repaired, limit) }
+    catch { throw invalid }
+  }
+  const result = reviewSchema.safeParse(raw)
+  if (!result.success) {
+    const field = result.error.issues[0].path.join('.') || 'decisions'
+    throw new CoreError('INVALID_PROPOSAL', 'Invalid review response at ' + field, { cause: result.error })
+  }
+  return result.data
+}
+
 function history(current: MemoryState) {
   const active = agentFacts(current).filter(fact => fact.status !== 'stale')
   const historical: HistoricalEvidence = new Map()
@@ -212,12 +234,10 @@ export class DreamEngine {
         signal?.throwIfAborted()
         if (this.config.verify && (proposal.updates.length > 0 || proposal.retire.length > 0)) {
           report?.('review')
-          let review: z.infer<typeof reviewSchema>
           const reviewPayload = JSON.stringify({ memories, historicalEvidence, events: [...events.values()], proposal })
           if (reviewPayload.length > this.config.maxInputChars) throw new CoreError('INPUT_LIMIT', 'The review input exceeds maxInputChars; use smaller batches')
           const reviewText = await this.generate(REVIEW, reviewPayload, signal)
-          try { review = reviewSchema.parse(modelJson(reviewText, this.config.maxProposalChars)) }
-          catch (error) { throw new CoreError('INVALID_PROPOSAL', 'The reviewer did not return a valid decision', { cause: error }) }
+          const review = parseReview(reviewText, this.config.maxProposalChars)
           signal?.throwIfAborted()
           const byItem = new Map(review.decisions.map(decision => [decision.item, decision]))
           const items = [

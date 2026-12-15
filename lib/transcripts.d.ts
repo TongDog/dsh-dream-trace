@@ -41,6 +41,12 @@ export declare class TranscriptError extends Error {
  */
 export declare function collectTranscripts(query: TranscriptQuery, options: TranscriptOptions, signal?: AbortSignal): Promise<TranscriptCollection>;
 type TranscriptScope = Pick<TranscriptOptions, 'projectRoot' | 'sessionIds' | 'cursors'>;
+/** List the whole manual selection from the same frozen snapshots used by bounded batches. */
+export declare function listPendingTurns(query: TranscriptQuery, scope: TranscriptScope, signal?: AbortSignal): Promise<{
+    session: string;
+    turn: number;
+    preview: string;
+}[]>;
 /** Estimate pending visible text locally. Skip prompts, binary attachments and model output costs. */
 export declare function estimateTranscriptTokens(query: TranscriptQuery, scope: TranscriptScope, signal?: AbortSignal): Promise<number>;
 /** Metadata only: never read foreign or worker conversation bodies for the picker. */

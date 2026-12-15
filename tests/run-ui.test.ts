@@ -7,7 +7,7 @@ async function components(initial: unknown[]) {
   let position = 0
   const state = initial
   const source = (await readFile(new URL('../client/source.js', import.meta.url), 'utf8'))
-    .replace('    function Page(', '    globalThis.components = { SessionPicker, RunSettings, RunOutcome, MemoryLibrary, LevelBar };\n    function Page(')
+    .replace('    function Page(', '    globalThis.components = { SessionPicker, RunSettings, RunOutcome, MemoryLibrary, LevelBar, summarizeRun, RunLog, RunProgress, StageLog };\n    function Page(')
   const context: any = { window: { __ModuleLoader__: { load(definition: any) {
     definition.factory(() => ({
       createElement: (tag: string, props: any, ...children: any[]) => ({ tag, props, children }),
@@ -64,6 +64,76 @@ test('the progress summary counts committed changes and gives an empty run a neu
     render('RunOutcome', { result: { created, updated, retired } }).children[0]
   assert.equal(summary(2, 1, 1), 'runChanges 4 · created 2 · updated 1 · retired 1')
   assert.equal(summary(0, 0, 0), 'noRunChanges')
+})
+
+test('interleaved turns are grouped by conversation with ordered previews and separate stage histories', async () => {
+  const render = await components([])
+  const a = { session: 'a', turn: 1 }, b = { session: 'b', turn: 1 }, later = { session: 'a', turn: 10 }
+  const turns = [later, b, a].map(turn => ({ ...turn, preview: turn.session + turn.turn }))
+  const entries = [
+    { stage: 'collect' }, { stage: 'extract', target: a }, { stage: 'extract', target: b },
+    { stage: 'read', target: a, index: 1, total: 2 }, { stage: 'extracted', target: b },
+    { stage: 'reextract', target: a }, { stage: 'extracted', target: a, skippedItems: ['invalid candidate'] },
+  ].map(entry => ({ ...entry, at: '2026-01-01T00:00:00Z' }))
+  const log = render('summarizeRun', { turns, entries })
+  const tree = render('RunLog', { log })
+  const groups = nodes(tree).filter(n => n.props?.className === 'dreaming-turn-session')
+  assert.deepEqual(groups.map(g => g.props.key), ['a', 'b'])
+  const rows = (group: any) => nodes(group).filter(n => n.props?.className === 'dreaming-turn-line')
+  assert.deepEqual(rows(groups[0]).map(row => row.children.map((cell: any) => cell.children[0])),
+    [['Turn 1', 'a1', 'stage.extracted'], ['Turn 10', 'a10', 'stage.queued']])
+  assert.equal(rows(groups[1]).length, 1)
+  assert.ok(nodes(groups[0]).some(node => node.children.includes('extractedTurns 1 / 2')))
+  const histories = nodes(tree).filter(node => node.tag?.name === 'StageLog')
+  assert.deepEqual(histories.map(h => Array.from(h.props.entries, (step: any) => step.stage)),
+    [['extract', 'read', 'reextract', 'extracted'], ['extract', 'extracted'], ['collect']])
+  const details = nodes(render('StageLog', histories[0].props))
+  assert.ok(details.some(n => n.children.includes('stage.read · 1/2')))
+  assert.ok(details.some(n => n.children.includes('stage.extracted · invalid candidate')))
+  assert.equal(details.filter(n => n.tag === 'time').length, 4)
+})
+
+test('progress counts distinct completed turns across batches and only fills on success', async () => {
+  const render = await components([])
+  const a = { session: 'first', turn: 3 }, b = { session: 'second', turn: 3 }
+  const entries: { stage: string; target?: typeof a }[] = []
+  const turns: typeof a[] = []
+  const progress = (stage: string, target?: typeof a) => {
+    entries.push({ stage, target })
+    const log = render('summarizeRun', { turns, entries })
+    const tree = render('RunProgress', { log, last: { stage: 'collect' } })
+    return nodes(tree).find(n => n.tag === 'progress').props.value
+  }
+  assert.equal(progress('collect'), undefined)
+  turns.push(a, b)
+  assert.equal(progress('extract', a), 0)
+  assert.equal(progress('read', a), 0)
+  assert.equal(progress('reextract', a), 0)
+  assert.equal(progress('extracted', a), 45)
+  assert.equal(progress('extracted', a), 45)
+  assert.equal(progress('publish'), 45)
+  assert.equal(progress('collect'), 45)
+  assert.equal(progress('extract', b), 45)
+  assert.equal(progress('extracted', b), 90)
+  assert.equal(progress('merge'), 90)
+  assert.equal(progress('review'), 95)
+  assert.equal(progress('failed'), 95)
+  entries.pop()
+  assert.equal(progress('publish'), 98)
+  assert.equal(progress('done'), 100)
+  const unchanged = render('RunProgress', { last: { stage: 'unchanged' } })
+  assert.equal(nodes(unchanged).find(n => n.tag === 'progress').props.value, 100)
+})
+
+test('a stopped run retains completed and failed states and cancels unfinished turns', async () => {
+  const render = await components([])
+  const turns = [1, 2, 3, 4].map(turn => ({ session: 's', turn }))
+  const entries = ['extracted', 'failed', 'read'].map((stage, i) => ({ stage, target: turns[i] }))
+  const log = render('summarizeRun', { turns, entries: [...entries, { stage: 'failed' }] })
+  assert.deepEqual(Array.from(log.sessions[0].turns, (row: any) => row.stage), ['extracted', 'failed', 'cancelled', 'cancelled'])
+  assert.equal(log.completed, 1)
+  const cancelled = render('summarizeRun', { turns, entries: [entries[0], { stage: 'cancelled' }] })
+  assert.equal(nodes(render('RunProgress', { log: cancelled })).find(n => n.tag === 'progress').props.value, 22.5)
 })
 
 test('memory level counts reflect the search and access filters before a level is selected', async () => {

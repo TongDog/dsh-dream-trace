@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { CoreError, updateSchema, type EngineConfig, type EvidenceEvent, type Generate } from './core/types.ts'
 import type { PreparedEvidence } from './core/engine.ts'
 import { containsSecret, redactSecrets } from './core/security.ts'
-import { preview, type TurnBatch, type TurnEvent } from './turn-preview.ts'
+import { preview, turnLabel, type TurnBatch, type TurnEvent } from './turn-preview.ts'
 
 const requestSchema = z.object({
   ref: z.string(), reason: z.string().min(1).max(400),
@@ -59,10 +59,7 @@ export async function extractTurns(batches: TurnBatch[], fresh: EvidenceEvent[],
       jobs.push({ events, previous, feedback: groups.get(turn + 1)?.find(e => e.kind === 'user') })
     }
   }
-  const labels = jobs.map(({ events }) => ({
-    session: events[0].sessionId, turn: events[0].turn,
-    preview: (events.find(e => e.kind === 'user')?.text ?? '').slice(0, 120).replace(/\s+/g, ' ').trim(),
-  }))
+  const labels = jobs.map(({ events }) => turnLabel(events))
   const stopped = new AbortController()
   const control = signal ? AbortSignal.any([signal, stopped.signal]) : stopped.signal
   const timeoutSeconds = config.runTimeoutSeconds ?? 180
