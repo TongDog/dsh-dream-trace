@@ -1,7 +1,7 @@
 import { DashboardChanges } from './dashboard-changes.ts'
 import { SessionCatalog, openSchedule, existingSchedule } from './background.ts'
 import { meteredGenerate, readUsage } from './core/usage.ts'
-/** Project-scoped Dreaming plugin for DeepSeek Harness 0.2.2-rc.1 – 0.2.2-rc.5. */
+/** Project-scoped Dreaming plugin for DeepSeek Harness >=0.2.2-rc.1. */
 import { pickRunSettings, runSettingsSchema, sessionSelectionSchema, type RunSettings } from './run-settings.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { realpath, stat, readFile } from 'node:fs/promises'

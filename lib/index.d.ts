@@ -1,4 +1,4 @@
-/** Project-scoped Dreaming plugin for DeepSeek Harness 0.2.2-rc.1 – 0.2.2-rc.5. */
+/** Project-scoped Dreaming plugin for DeepSeek Harness >=0.2.2-rc.1. */
 import { type RunSettings } from './run-settings.ts';
 import { Context, Service } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';

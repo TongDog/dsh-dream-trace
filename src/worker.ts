@@ -9,7 +9,7 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { createUserMessage, lastAssistantStreamChunk, type ImageBlock } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import * as session from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { redactSecrets } from './core/security.ts'
@@ -21,6 +21,10 @@ declare module '@deepseek-ai/dsh-llm' {
     'dreaming-input': { kind: 'dreaming-input' }
   }
 }
+
+// These peers first shipped with DSH 0.3. Resolve them only on hosts that use them.
+const loadPeer = (name: 'session-store' | 'session-data-persisted' | 'tool-registry-native') =>
+  import(`@deepseek-ai/dsh-${name}`)
 
 /** One private Agent loop per operation. Only the model route crosses into the Host.
  * Web mentions enumerate the whole Host session index, including subagents.
@@ -54,10 +58,16 @@ export class WorkerSessions {
         prepareCall: llm.prepareCall.bind(llm),
         stream: llm.stream.bind(llm),
       })
-      await ctx.plugin(SessionStore)
+      if (typeof session.default === 'function') {
+        await ctx.plugin(session.default)
+      } else {
+        await ctx.plugin((await loadPeer('session-store')).default)
+        await ctx.plugin((await loadPeer('session-data-persisted')).default)
+      }
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt, {})
       await ctx.plugin(ToolRuntime)
+      if (typeof ctx.tools.setExecutor !== 'function') await ctx.plugin(await loadPeer('tool-registry-native'))
       await ctx.plugin(JsonlPersistence, { root: join(root, day) })
       await ctx.plugin(AgentRegistry)
       await ctx.plugin(AgentLoop, { agents: [] })
@@ -96,7 +106,7 @@ export async function generateInSession(workers: WorkerSessions, config: Dreamin
     throw new Error(`Model ${config.model} does not support reasoning effort ${config.reasoningEffort}.`)
   }
   const handle = await ctx.agents.create({
-    sessionId: SessionId(`dreaming-worker-${randomUUID()}`),
+    sessionId: session.SessionId(`dreaming-worker-${randomUUID()}`),
     meta: { cwd: projectRoot },
     agentOptions: { provider: config.provider, model: config.model, ...(effort && { reasoningEffort: effort.id }) },
     signal,
@@ -104,7 +114,7 @@ export async function generateInSession(workers: WorkerSessions, config: Dreamin
       // The Agent is owned by this plugin's create() call, so both lifetimes unwind these effects.
       agentCtx.tools.restrict({ allow: [] })
       agentCtx.tools.guard(() => 'Dreaming workers cannot execute tools.')
-      agentCtx.tools.setExecutor({
+      if (typeof agentCtx.tools.setExecutor === 'function') agentCtx.tools.setExecutor({
         describe: () => ({ schemas: [] }),
         async execute() { throw new Error('Dreaming workers cannot execute tools.') },
       })

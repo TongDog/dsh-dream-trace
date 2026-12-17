@@ -7,9 +7,8 @@ import test from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { createUserMessage, LlmAdapter, LlmError, ToolCallId, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { ReasoningEffortId } from '@deepseek-ai/dsh-llm/brand'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { createUserMessage, LlmAdapter, LlmError, ReasoningEffortId, ToolCallId, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SqliteSessionQuery from '@deepseek-ai/dsh-session-query-sqlite'
 import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
@@ -192,7 +191,7 @@ test('real DSH sessions produce persistent memories and later logged recall with
     assert.ok(!buckets.includes('2000-01-01'))
     const audit = new Context()
     try {
-      await audit.plugin(SessionStore)
+      await mountAgentLoopTestDependencies(audit)
       const day = buckets.find(name => name !== 'unmanaged')!
       await audit.plugin(JsonlPersistence, { root: join(archive, day) })
       const workers = await audit.sessionPersistence.list()

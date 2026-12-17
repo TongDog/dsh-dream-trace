@@ -33,7 +33,18 @@ try {
   const manifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'))
   assert.equal(manifest.name, 'dsh-plugin-dreaming')
   assert.equal(manifest.type, 'module')
-  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.1 <0.3.0-0')
+  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.1')
+  const splitPeers = ['dsh-session-store', 'dsh-session-data-persisted', 'dsh-tool-registry-native']
+  for (const peer of splitPeers) {
+    const name = '@deepseek-ai/' + peer
+    assert.equal(manifest.peerDependencies[name], '>=0.3.0-0')
+    assert.equal(manifest.peerDependenciesMeta[name].optional, true, name + ' must be optional for DSH 0.2')
+  }
+  for (const [name, range] of Object.entries(manifest.peerDependencies)) {
+    if (name.startsWith('@deepseek-ai/dsh-') && !splitPeers.includes(name.split('/')[1])) {
+      assert.equal(range, '>=0.2.2-rc.1 || >=0.3.0-0', name + ' must include both prerelease lines')
+    }
+  }
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(manifest.exports['.'].default, './lib/index.js')
   assert.equal(manifest.exports['.'].types, './lib/index.d.ts')
