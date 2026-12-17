@@ -17,6 +17,14 @@ const proposalEnvelope = proposalSchema.extend({
 
 type HistoricalEvidence = Map<string, StoredCitation[]>
 
+function reviewReason(text: string) {
+  // A redaction marker can be longer than the original URL credentials.
+  const limit = reviewDecisionSchema.shape.reason.maxLength
+  const safe = redactSecrets(text)
+  if (limit === null || safe.length <= limit) return safe
+  return safe.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '').trimEnd()
+}
+
 function parseReview(text: string, limit: number) {
   if (text.length > limit) throw new CoreError('INVALID_PROPOSAL', 'The review response exceeds maxProposalChars')
   let raw: unknown
@@ -121,7 +129,7 @@ function validateProposal(text: string, current: MemoryState, events: Map<string
   let firstError: CoreError | undefined
   function reject(item: string, title: string, error: CoreError) {
     firstError ??= error
-    rejected.push({ item, title: redactSecrets(title), approved: false, reason: redactSecrets(error.message) })
+    rejected.push({ item, title: redactSecrets(title), approved: false, reason: reviewReason(error.message) })
   }
   for (const kind of ['updates', 'retire'] as const) {
     const schema = kind === 'updates' ? proposalSchema.shape.updates.element : proposalSchema.shape.retire.unwrap().element
@@ -253,7 +261,7 @@ export class DreamEngine {
           }
           result.reviewDecisions = validated.rejected.concat(items.map(({ item, title }, index) => {
             const { approved, reason } = byItem.get(item)!
-            return { item: validated.originalItems[index], title, approved, reason: redactSecrets(reason) }
+            return { item: validated.originalItems[index], title, approved, reason: reviewReason(reason) }
           }))
           if (validated.rejected.length) {
             // Match the original proposal order (updates, then retirements).

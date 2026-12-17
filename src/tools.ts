@@ -6,7 +6,8 @@ import { levelSchema } from './core/types.ts'
 import type { DreamingService } from './index.ts'
 
 const citation = { type: 'object', additionalProperties: false, properties: {
-  sessionId: { type: 'string', required: true }, seq: { type: 'integer', required: true }, quote: { type: 'string', required: true },
+  sessionId: { type: 'string', required: true }, seq: { type: 'integer', required: true }, part: { type: 'string' },
+  quote: { type: 'string', required: true },
   observedAt: { type: 'string', required: true }, kind: { type: 'string', required: true },
 } } as const
 const fact = { type: 'object', additionalProperties: false, properties: {

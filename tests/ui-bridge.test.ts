@@ -49,7 +49,7 @@ function fact(id: string, status: MemoryFact['status'] = 'supported'): MemoryFac
 }
 
 /** Real storage, tools, and both official Gateways; only the transport is in-process. */
-async function fixture() {
+async function fixture(searchLimit = 1) {
   const temporary = await realpath(await mkdtemp(join(tmpdir(), 'dsh-dreaming-ui-')))
   const projectRoot = join(temporary, 'project')
   const secondRoot = join(temporary, 'second')
@@ -71,7 +71,7 @@ async function fixture() {
     host.provide('connection', { rpc: { intercept(_channel: string, _matches: unknown, handle: WireHandler) { handler = handle; return async () => { handler = undefined } } } })
     await host.plugin(Gateway)
     const harness = await mountAgentLoopTestHarness(host)
-    const plugin = await host.plugin(Dreaming, { projectRoots: [projectRoot, secondRoot], storageDirectory, searchLimit: 1, autoRunAfterTurn: false, autoRunIntervalMinutes: 0 })
+    const plugin = await host.plugin(Dreaming, { projectRoots: [projectRoot, secondRoot], storageDirectory, searchLimit, autoRunAfterTurn: false, autoRunIntervalMinutes: 0 })
     await client.plugin(TypertRegistry)
     client.provide('connection', {
       interactions: 'none', isLoopback: true,
@@ -260,6 +260,22 @@ test('UI and registered model tools share read, run, forget and rollback semanti
     if (!invalidLimit.ok) assert.match(invalidLimit.error.message, /between 1 and 1/)
     assert.equal(value(await ui.snapshot({ projectRoot: f.secondRoot })).revision, 0)
   } finally { await f.close() }
+})
+
+test('DSH memory_search and memory_read preserve text and attachment citation parts', async t => {
+  const f = await fixture(3)
+  t.after(f.close)
+  const third = fact('third')
+  third.sources[0].part = 'text:1203'
+  third.sources.push({ ...third.sources[0], kind: 'tool', part: 'document:tool:p2:0' })
+  await f.store.transact(async current => ({ ...current, facts: [...current.facts, third] }))
+
+  const search = await f.tool('memory_search', { query: 'test' })
+  if (search.isError) assert.fail(JSON.stringify(search.content))
+  assert.deepEqual(search.value, [fact('first'), fact('second'), third])
+  const read = await f.tool('memory_read', { id: 'third' })
+  if (read.isError) assert.fail(JSON.stringify(read.content))
+  assert.deepEqual(read.value, third)
 })
 
 test('unloading Dreaming withdraws the optional Host remote contribution', { timeout: 30000 }, async () => {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CoreError, DreamEngine, MemoryStore, containsSecret, evidenceBudget, readMemory, redactSecrets, renderIndex, searchMemory, type EngineConfig, type Generate, type Proposal, type TranscriptBatch } from '../src/core/index.ts'
+import { CoreError, DreamEngine, MemoryStore, containsSecret, evidenceBudget, readMemory, redactSecrets, renderIndex, reviewedItemSchema, searchMemory, type EngineConfig, type Generate, type Proposal, type TranscriptBatch } from '../src/core/index.ts'
 
 const config: EngineConfig = { maxInputChars: 50000, maxProposalChars: 12000, maxFacts: 20, maxFactChars: 2000, maxFactsPerRun: 10, verify: true }
 const batch: TranscriptBatch = { sessionId: 'session-a', throughSeq: 10, events: [{ sessionId: 'session-a', seq: 4, time: '2026-11-08T00:00:00Z', kind: 'tool', text: 'npm test completed: 8 tests passed.' }] }
@@ -594,6 +594,18 @@ test('merging turn candidates keeps attachment citations distinct from the paren
   assert.deepEqual((await f.store.read()).cursors, {})
   await new DreamEngine(f.store, config, responses(proposed, approve('updates[0]'))).run([batch], undefined, undefined, prepare)
   assert.deepEqual((await f.store.read()).facts[0].sources[0], { ...evidence, kind: 'tool', observedAt: file.time })
+})
+
+test('a maximum-length review reason still fits the UI result after redaction expands it', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  const review = approve('updates[0]')
+  review.decisions[0].reason = 'See https://a:b@example.test '.padEnd(2000, 'x')
+  const result = await new DreamEngine(f.store, config, responses(proposal, review)).run([batch])
+  assert.equal(result.created, 1)
+  const decision = reviewedItemSchema.parse(result.reviewDecisions?.[0])
+  assert.equal(decision.approved, true)
+  assert.equal(decision.reason, 'See https[REDACTED]example.test '.padEnd(2000, 'x'))
 })
 
 test('one review independently decides creates, edits and retirements and rejects incomplete coverage before publishing', async t => {
