@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="610" viewBox="0 0 1120 610" role="img" aria-labelledby="title desc" xml:lang="en">
+  <title id="title">Dreaming consolidation, storage and recall</title>
+  <desc id="desc">Dreaming selects complete turns by project, extracts candidates in parallel and checks proposed changes before committing facts and cursors together. Recall combines local and explicitly shared records. Wiki pages reference supported, visible local records only.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7.5" refY="4" orient="auto">
+      <path d="M0 0 8 4 0 8 1.8 4Z" fill="#303e51"/>
+    </marker>
+    <style>
+      text { font-family: Arial, 'Helvetica Neue', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif; fill: #16283e }
+      .head { font-family: 'Times New Roman', 'Songti SC', 'Noto Serif CJK SC', serif; font-size: 27px; font-weight: bold }
+      .name { font-size: 21px; font-weight: bold }
+      .note { font-size: 18px; fill: #36495f }
+      .fn { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; font-size: 17px; fill: #253c55 }
+      .flow, .branch, .feedback { fill: none; stroke: #303e51; stroke-width: 1.8; stroke-linejoin: round }
+      .flow, .feedback { marker-end: url(#arrow) }
+      .feedback { stroke-dasharray: 6 5 }
+      .rule { fill: none; stroke: #a8b3bd; stroke-width: 1.2 }
+      .source, .scope, .worker, .engine, .store, .view { stroke-width: 1.6 }
+      .source { fill: #f7f9fc; stroke: #61748a }
+      .scope { fill: #eaf2fc; stroke: #446b94 }
+      .worker { fill: #eff8f5; stroke: #347567 }
+      .engine { fill: #f2effb; stroke: #67568a }
+      .store { fill: #fff4dd; stroke: #956b35 }
+      .view { fill: #fff; stroke: #60788e }
+    </style>
+  </defs>
+  <rect width="1120" height="610" fill="#fff"/>
+  <g id="consolidation">
+    <text x="24" y="40" class="head" text-anchor="start">(a)  Consolidating completed turns</text>
+    <text x="1096" y="39" class="note" text-anchor="end">Memory panel  /  dream_run  /  Scheduler</text>
+    <path class="rule" d="M24 55H1096"/>
+    <path class="flow" d="M163 151H202" />
+    <path class="flow" d="M372 151H413" />
+    <path class="flow" d="M627 151H667" />
+    <path class="flow" d="M884 151H928" />
+    <path class="feedback" d="M1012 211V270H776V225"/>
+    <text x="895" y="259" class="note" text-anchor="middle">Prior facts and quotes</text>
+
+    <!-- DSH provides the original events. -->
+    <rect class="source" x="36" y="91" width="126" height="108" rx="4"/>
+    <rect class="source" x="30" y="97" width="126" height="108" rx="4"/>
+    <rect class="source" x="24" y="103" width="126" height="108" rx="4"/>
+    <text x="87" y="140" class="name" text-anchor="middle">DSH logs</text>
+    <path d="M45 157h83m-83 13h69m-69 13h78" fill="none" stroke="#8596aa" stroke-width="3" stroke-linecap="round"/>
+    <rect class="scope" x="204" y="97" width="168" height="108" rx="4"/>
+    <text x="288" y="128" class="name" text-anchor="middle">Select turns</text>
+    <text x="288" y="158" class="note" text-anchor="middle">Project scope</text>
+    <text x="288" y="184" class="note" text-anchor="middle">Session cursors</text>
+
+    <!-- Three lanes illustrate the configurable concurrency. -->
+    <rect class="worker" x="415" y="76" width="212" height="151" rx="4"/>
+    <text x="521" y="107" class="name" text-anchor="middle">Parallel extraction</text>
+    <g class="branch">
+      <path d="M415 151h34m0-28v56m0-56h28m-28 28h28m-28 28h28M565 123h28v56h-28m0-28h62"/>
+    </g>
+    <rect class="view" x="477" y="112" width="88" height="22" rx="4"/><text x="521" y="129" class="fn" text-anchor="middle">Turn 1</text>
+    <rect class="view" x="477" y="140" width="88" height="22" rx="4"/><text x="521" y="157" class="fn" text-anchor="middle">Turn 2</text>
+    <rect class="view" x="477" y="168" width="88" height="22" rx="4"/><text x="521" y="185" class="fn" text-anchor="middle">Turn 3</text>
+    <text x="521" y="215" class="note" text-anchor="middle">Up to 4 reads per turn</text>
+
+    <rect class="engine" x="669" y="78" width="215" height="146" rx="4"/>
+    <text x="776" y="108" class="name" text-anchor="middle">DreamEngine</text>
+    <path class="rule" d="M688 122H865"/>
+    <text x="776" y="148" class="note" text-anchor="middle">Merge candidates</text>
+    <text x="776" y="177" class="note" text-anchor="middle">Validate quotes</text>
+    <text x="776" y="206" class="note" text-anchor="middle">Review (optional)</text>
+    <g class="store" transform="translate(930 91)">
+      <path d="M0 12v96a82 12 0 0 0 164 0V12"/>
+      <ellipse cx="82" cy="12" rx="82" ry="12"/>
+    </g>
+    <text x="1012" y="148" class="name" text-anchor="middle">MemoryStore</text>
+    <text x="1012" y="176" class="note" text-anchor="middle">Facts + cursors</text>
+    <text x="24" y="276" class="note" text-anchor="start">DreamingService runs each model call in an isolated session with tools disabled.</text>
+  </g>
+
+  <g id="recall">
+    <text x="24" y="330" class="head" text-anchor="start">(b)  Retrieval and topic pages</text>
+    <text x="1096" y="329" class="note" text-anchor="end">Agents resolve projects by working directory</text>
+    <path class="rule" d="M24 345H1096"/>
+    <path class="flow" d="M192 466H263" />
+    <path class="feedback" d="M192 398H263"/>
+    <path class="flow" d="M451 438H488V399H529" />
+    <path class="flow" d="M488 438V477H529" />
+    <path class="flow" d="M773 399H821" />
+    <path class="flow" d="M773 477H821" />
+    <path class="flow" d="M108 511V557H529" />
+    <path class="flow" d="M773 557H821" />
+    <circle cx="488" cy="438" r="3.5" fill="#303e51"/>
+    <g class="store" transform="translate(24 426)">
+      <path d="M0 12v61a84 12 0 0 0 168 0V12"/>
+      <ellipse cx="84" cy="12" rx="84" ry="12"/>
+    </g>
+    <text x="108" y="478" class="name" text-anchor="middle">Local revision</text>
+    <rect class="source" x="24" y="377" width="168" height="42" rx="4"/>
+    <text x="108" y="404" class="note" text-anchor="middle">Shared L1</text>
+    <rect class="scope" x="265" y="382" width="186" height="112" rx="4"/>
+    <text x="358" y="417" class="name" text-anchor="middle">Agent recall</text>
+    <text x="358" y="446" class="note" text-anchor="middle">Local + shared</text>
+    <text x="358" y="472" class="note" text-anchor="middle">Skip paused items</text>
+    <text x="316" y="545" class="note" text-anchor="middle">Visible, supported local facts</text>
+    <rect class="worker" x="531" y="369" width="242" height="60" rx="4"/>
+    <text x="652" y="394" class="name" text-anchor="middle">Bounded index</text>
+    <text x="652" y="418" class="note" text-anchor="middle">Active L1–L4</text>
+    <rect class="worker" x="531" y="447" width="242" height="60" rx="4"/>
+    <text x="652" y="472" class="fn" text-anchor="middle">memory_search</text>
+    <text x="652" y="495" class="fn" text-anchor="middle">memory_read</text>
+    <rect class="engine" x="531" y="527" width="242" height="60" rx="4"/>
+    <text x="652" y="552" class="name" text-anchor="middle">Organize Wiki</text>
+    <text x="652" y="576" class="note" text-anchor="middle">On owner request</text>
+    <rect class="view" x="823" y="369" width="273" height="60" rx="4"/>
+    <text x="959" y="394" class="name" text-anchor="middle">Session context</text>
+    <text x="959" y="418" class="fn" text-anchor="middle">systemPrompt.context</text>
+    <rect class="view" x="823" y="447" width="273" height="60" rx="4"/>
+    <text x="959" y="472" class="name" text-anchor="middle">On-demand recall</text>
+    <text x="959" y="496" class="note" text-anchor="middle">No quotes on shared facts</text>
+    <rect class="view" x="823" y="527" width="273" height="60" rx="4"/>
+    <text x="959" y="552" class="name" text-anchor="middle">Linked topics</text>
+    <text x="959" y="576" class="note" text-anchor="middle">Current facts by ID</text>
+  </g>
+</svg>
