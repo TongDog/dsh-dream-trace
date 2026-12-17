@@ -6,7 +6,7 @@
 
 [项目主页与架构](README.md#整体架构) · [English](README.en.md) · [安装](#安装) · [记忆面板](#在界面中查看和管理记忆) · [工具](#通过智能体工具使用) · [配置](#配置) · [常见问题](#常见问题)
 
-本指南适用于 DeepSeek Harness（DSH）的 `dsh-plugin-dreaming` **0.5.5**。如果在 Codex 中使用，请看独立插件 [Dream Trace](codex-plugin/README.md) 的安装与配置说明。两者共用记忆核心，宿主接口和配置文件各自独立。
+本指南适用于 DeepSeek Harness（DSH）的 `dsh-plugin-dreaming` **0.6.0**。如果在 Codex 中使用，请看独立插件 [Dream Trace](codex-plugin/README.md) 的安装与配置说明。两者共用记忆核心，宿主接口和配置文件各自独立。
 
 ## 安装
 
@@ -17,16 +17,16 @@
 ```sh
 npm ci
 npm pack
-dsh plugin --profile web add "$PWD/dsh-plugin-dreaming-0.5.5.tgz"
+dsh plugin --profile web add "$PWD/dsh-plugin-dreaming-0.6.0.tgz"
 ```
 
 `npm pack` 会先构建。桌面版使用 `--profile desktop`，其他配置请换成实际使用的名称。安装、更新和启动应使用同一配置。
 
-**从 npm 获取已发布的包。** 先运行 `npm view dsh-plugin-dreaming versions --json` 查看[可用版本](https://www.npmjs.com/package/dsh-plugin-dreaming)。仅当列表中有 `0.5.5` 时，才可用下列命令代替源码构建和安装。
+**从 npm 获取已发布的包。** 先运行 `npm view dsh-plugin-dreaming versions --json` 查看[可用版本](https://www.npmjs.com/package/dsh-plugin-dreaming)。仅当列表中有 `0.6.0` 时，才可用下列命令代替源码构建和安装。
 
 ```sh
-npm pack dsh-plugin-dreaming@0.5.5
-dsh plugin --profile web add "$PWD/dsh-plugin-dreaming-0.5.5.tgz"
+npm pack dsh-plugin-dreaming@0.6.0
+dsh plugin --profile web add "$PWD/dsh-plugin-dreaming-0.6.0.tgz"
 ```
 
 **启用项目。** 安装包的 `projectRoots` 初始为空。新建 `dreaming.patch.yml`，填写实际存在、互不重叠的项目绝对路径。`storageDirectory` 可省略，建议放在代码仓库之外。

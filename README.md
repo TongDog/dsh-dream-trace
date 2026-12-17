@@ -22,7 +22,7 @@ Dreaming 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 
 ## 快速开始
 
-当前源码为 [`dsh-plugin-dreaming`](package.json) **0.5.5**，要求 Node.js **≥ 24.9.0** 和 DSH **≥ 0.2.2-rc.1**。项目已在 DSH `0.2.2-rc.1`、`0.2.2-rc.5`、`0.3.0-rc.2` 上做过集成测试，其他版本请参考[兼容说明](docs/compatibility.md)。
+当前源码为 [`dsh-plugin-dreaming`](package.json) **0.6.0**，要求 Node.js **≥ 24.9.0** 和 DSH **≥ 0.2.2-rc.1**。项目已在 DSH `0.2.2-rc.1`、`0.2.2-rc.5`、`0.3.0-rc.2` 上做过集成测试，其他版本请参考[兼容说明](docs/compatibility.md)。
 
 ### 1. 安装到正在使用的配置
 
@@ -31,7 +31,7 @@ Dreaming 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 ```sh
 npm ci
 npm pack
-dsh plugin --profile web add "$PWD/dsh-plugin-dreaming-0.5.5.tgz"
+dsh plugin --profile web add "$PWD/dsh-plugin-dreaming-0.6.0.tgz"
 ```
 
 桌面版将 `--profile web` 换成 `--profile desktop`。安装或更新后重启对应的 DSH，Web 端再刷新页面。[npm 安装与升级说明](README.zh-CN.md#安装)

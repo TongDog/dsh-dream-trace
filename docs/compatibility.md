@@ -1,6 +1,6 @@
 # DeepSeek Harness compatibility
 
-Dreaming 0.5.5 declares DeepSeek Harness `>=0.2.2-rc.1` and requires Node.js 24.9.0 or newer. Integration tests covered DSH 0.2.2-rc.1, 0.2.2-rc.5 and 0.3.0-rc.2. The open upper range lets newer hosts load the plugin. Future API changes may still require updates.
+Dreaming 0.6.0 declares DeepSeek Harness `>=0.2.2-rc.1` and requires Node.js 24.9.0 or newer. Integration tests covered DSH 0.2.2-rc.1, 0.2.2-rc.5 and 0.3.0-rc.2. The open upper range lets newer hosts load the plugin. Future API changes may still require updates.
 
 Development dependencies pin 0.2.2-rc.5. The shared DSH peer ranges explicitly include 0.3.0 prereleases because npm treats prerelease lines separately. On 0.2 the private worker uses the session package's default store and the tool executor API. On 0.3 it loads the separate session store, persisted session data and native tool registry. These three peers are optional for installation on 0.2. Worker tools stay disabled on both versions.
 
@@ -51,7 +51,7 @@ The tarball must contain `lib/index.js`, `lib/index.d.ts`, `client.js`, `cordis.
 For a consumer smoke test, use a dedicated temporary DSH home and profile, leaving the user's existing profile unchanged. With the tested DSH CLI on `PATH`:
 
 ```sh
-DSH_HOME=/absolute/path/to/test-home dsh plugin --profile dreaming-smoke add /absolute/path/to/dsh-plugin-dreaming-0.5.5.tgz
+DSH_HOME=/absolute/path/to/test-home dsh plugin --profile dreaming-smoke add /absolute/path/to/dsh-plugin-dreaming-0.6.0.tgz
 DSH_HOME=/absolute/path/to/test-home dsh --profile dreaming-smoke --dump-config
 ```
 

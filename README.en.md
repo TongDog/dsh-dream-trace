@@ -23,7 +23,7 @@ This translated message comes from the [order reconciliation fixture](tests/fixt
 
 ## Install and enable
 
-The [source package](package.json) is **`dsh-plugin-dreaming` 0.5.5**. It requires Node.js **≥ 24.9.0** and DSH **≥ 0.2.2-rc.1**. Integration tests have covered DSH `0.2.2-rc.1`, `0.2.2-rc.5` and `0.3.0-rc.2`. See [compatibility notes](docs/compatibility.md) for host dependencies.
+The [source package](package.json) is **`dsh-plugin-dreaming` 0.6.0**. It requires Node.js **≥ 24.9.0** and DSH **≥ 0.2.2-rc.1**. Integration tests have covered DSH `0.2.2-rc.1`, `0.2.2-rc.5` and `0.3.0-rc.2`. See [compatibility notes](docs/compatibility.md) for host dependencies.
 
 ### 1. Install the plugin
 
@@ -32,12 +32,12 @@ Configure a working model and credentials in DSH. Build the current source from 
 ```sh
 npm ci
 npm pack
-dsh plugin --profile web add "$PWD/dsh-plugin-dreaming-0.5.5.tgz"
+dsh plugin --profile web add "$PWD/dsh-plugin-dreaming-0.6.0.tgz"
 ```
 
 For desktop, use `--profile desktop`. Install and launch with the same profile. Restart DSH after installing or updating, then reload any open Web pages.
 
-To use a [published archive](https://www.npmjs.com/package/dsh-plugin-dreaming), check `npm view dsh-plugin-dreaming versions --json` first. If it lists `0.5.5`, you can replace the source build with `npm pack dsh-plugin-dreaming@0.5.5` and run the same `dsh plugin` command.
+To use a [published archive](https://www.npmjs.com/package/dsh-plugin-dreaming), check `npm view dsh-plugin-dreaming versions --json` first. If it lists `0.6.0`, you can replace the source build with `npm pack dsh-plugin-dreaming@0.6.0` and run the same `dsh plugin` command.
 
 ### 2. Enable a project
 
