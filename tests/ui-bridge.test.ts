@@ -72,6 +72,10 @@ async function fixture(searchLimit = 1) {
     await host.plugin(Gateway)
     const harness = await mountAgentLoopTestHarness(host)
     const plugin = await host.plugin(Dreaming, { projectRoots: [projectRoot, secondRoot], storageDirectory, searchLimit, autoRunAfterTurn: false, autoRunIntervalMinutes: 0 })
+    // Client setup must not give a late bridge registration time to catch up.
+    for (const endpoint of ['dreamingUi/projects', 'dreamingUi/changes']) {
+      assert.ok(host.typert.local.get(endpoint), `${endpoint} must be available when host.plugin resolves`)
+    }
     await client.plugin(TypertRegistry)
     client.provide('connection', {
       interactions: 'none', isLoopback: true,

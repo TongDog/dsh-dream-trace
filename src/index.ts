@@ -172,7 +172,7 @@ export class DreamingService extends Service {
       },
     })
     registerTools(ctx, this)
-    ctx.inject(['typert'], async child => {
+    await ctx.inject(['typert'], async child => {
       const { DreamingUiBridge } = await import('./ui-bridge.ts')
       if (!this.lifecycle.signal.aborted) new DreamingUiBridge(child, this)
     })
