@@ -1,6 +1,8 @@
 // Run with npm run test:turn-memory. All stores are isolated from the user's projects.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { Agent, request } from 'node:http'
+import { Readable } from 'node:stream'
 import { appendFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
@@ -14,15 +16,36 @@ import { attachmentReader } from '../src/attachment-reader.ts'
 import { DreamEngine, MemoryStore, evidenceBudget } from '../src/core/index.ts'
 import { redactSecrets } from '../src/core/security.ts'
 import { resolveConfig } from '../src/codex/config.ts'
-import { createGenerator } from '../src/codex/model.ts'
+import { createGenerator, readChatCompletion } from '../src/codex/model.ts'
 import { evaluationResults, runAnchor } from './turn-memory-report.mjs'
 import { buildReportIndex, reportRoot } from './build-turn-memory-report.mjs'
 
+const qwenModel = 'qwen4-35b'
+const qwenEndpoint = 'http://172.31.246.20:8000/v1/chat/completions'
+
+function createQwenGenerator(maxTokens) {
+  const agent = new Agent()
+  return async (system, payload, signal, options) => {
+    const response = await new Promise((resolve, reject) => {
+      const req = request(qwenEndpoint, {
+        method: 'POST', agent, signal, headers: { 'Content-Type': 'application/json' },
+      }, resolve)
+      req.on('error', reject)
+      req.end(JSON.stringify({
+        model: qwenModel, messages: [{ role: 'system', content: system }, { role: 'user', content: payload }],
+        response_format: { type: 'json_object' }, max_tokens: maxTokens, chat_template_kwargs: { enable_thinking: false },
+      }))
+    })
+    return readChatCompletion(new Response(Readable.toWeb(response), { status: response.statusCode }), options)
+  }
+}
+
 const cases = ['01-orders', '02-museum', '03-metrics', '04-subtitles', '05-coldchain']
-const help = `npm run test:turn-memory -- [--case ID] [--live] [--env-file PATH]
+const help = `npm run test:turn-memory -- [--case ID] [--live | --qwen4] [--env-file PATH] [--max-tokens N]
   [--reasoning-effort off|low|high|max] [--extract-reasoning-effort off|low|high|max]
   [--grade-reasoning-effort off|low|high|max] [--no-extract-thinking]
 默认离线检查全部五组。--live 使用 DREAMING_BASE_URL、DREAMING_MODEL、DREAMING_API_KEY。
+--qwen4 直连本地 qwen4-35b，关闭思考，默认最多输出 256 tokens。长 JSON 可用 --max-tokens 2048。
 --reasoning-effort 控制提取、补读后提取、合并和复核；不传时沿用服务端默认。
 --extract-reasoning-effort 仅覆盖提取及补读后提取。off 在 API 中对应 none。
 --grade-reasoning-effort 单独控制评分，默认 off，不随被测强度变化。
@@ -86,7 +109,7 @@ async function saveReport(directory, report) {
 }
 
 export function parseTestOptions(args = process.argv.slice(2)) {
-  const { values } = parseArgs({ args, options: { live: { type: 'boolean' }, case: { type: 'string' },
+  const { values } = parseArgs({ args, options: { qwen4: { type: 'boolean' }, 'max-tokens': { type: 'string' }, live: { type: 'boolean' }, case: { type: 'string' },
     'env-file': { type: 'string' }, 'no-extract-thinking': { type: 'boolean', default: false },
     'reasoning-effort': { type: 'string' }, 'extract-reasoning-effort': { type: 'string' },
     'grade-reasoning-effort': { type: 'string' }, help: { type: 'boolean', short: 'h' } } })
@@ -96,7 +119,17 @@ export function parseTestOptions(args = process.argv.slice(2)) {
     if (!['off', 'low', 'high', 'max'].includes(value)) throw new Error(`--${key} 可选 off|low|high|max`)
     return value === 'off' ? 'none' : value
   }
-  const effort = level('reasoning-effort'), explicitExtract = level('extract-reasoning-effort')
+  if (values.qwen4) {
+    if (values['env-file'] || ['reasoning-effort', 'extract-reasoning-effort', 'grade-reasoning-effort'].some(key => values[key] && values[key] !== 'off')) throw new Error('--qwen4 使用固定本地服务并关闭思考')
+    values.live = true
+  }
+  if (values['max-tokens'] !== undefined) {
+    const limit = Number(values['max-tokens'])
+    if (!values.live || !Number.isInteger(limit) || limit < 256 || limit > 64000) {
+      throw new Error('--max-tokens 需要在线模式，范围 256–64000')
+    }
+  }
+  const effort = level('reasoning-effort') ?? (values.qwen4 ? 'none' : undefined), explicitExtract = level('extract-reasoning-effort')
   const gradeEffort = level('grade-reasoning-effort') ?? 'none'
   if (values['no-extract-thinking'] && explicitExtract !== undefined && explicitExtract !== 'none') throw new Error('--no-extract-thinking 与 --extract-reasoning-effort 冲突')
   if (!values.help && !values.live && (values['no-extract-thinking'] || ['reasoning-effort', 'extract-reasoning-effort', 'grade-reasoning-effort'].some(key => values[key] !== undefined))) throw new Error('推理强度参数需要与 --live 一起使用')
@@ -294,7 +327,7 @@ async function executeCase(row, directory, cfg, modelGenerate, live, reasoning) 
   row.expected = golden.memories.length
   const store = new MemoryStore(join(directory, row.id), row.id)
   const { maxFacts, maxFactsPerRun, maxFactChars, maxProposalChars, maxInputChars, verify } = cfg
-  const limits = { maxFacts, maxFactsPerRun, maxFactChars, maxProposalChars, maxInputChars, verify }
+  const limits = { runTimeoutSeconds: cfg.runTimeoutSeconds, maxFacts, maxFactsPerRun, maxFactChars, maxProposalChars, maxInputChars, verify }
   const signal = new AbortController().signal
   const state = await store.read()
   const { batches, deferred } = await collectTranscripts(query, {
@@ -305,7 +338,7 @@ async function executeCase(row, directory, cfg, modelGenerate, live, reasoning) 
   const events = batches.flatMap(b => b.events)
   trace(row.id, 'collected', { sessions: batches.length, events: events.length, expected: row.expected })
   assert.equal(new Set(events.map(e => e.turn)).size, 6)
-  const read = attachmentReader(attachmentStore, signal)
+  const read = attachmentReader(attachmentStore, signal, undefined, true)
   await checkReferences(golden, events, projectRoot, read)
   trace(row.id, 'references.checked', { memories: row.expected })
   const engine = new DreamEngine(store, limits, generate)
@@ -345,7 +378,7 @@ async function main() {
   const disableExtractThinking = values['no-extract-thinking']
   if (values.case && !cases.includes(values.case)) throw new Error('可选案例：' + cases.join(', '))
   let model
-  if (values.live) {
+  if (values.live && !values.qwen4) {
     try { process.loadEnvFile(resolve(values['env-file'] ?? '.env')) }
     catch (e) { if (values['env-file'] || e.code !== 'ENOENT') throw e }
     const env = process.env
@@ -353,8 +386,12 @@ async function main() {
     model = { backend: 'api', baseUrl: env.DREAMING_BASE_URL, name: env.DREAMING_MODEL, apiKeyEnv: 'DREAMING_API_KEY',
       tokenLimitField: env.DREAMING_TOKEN_LIMIT_FIELD ?? 'max_tokens' }
   }
-  const cfg = await resolveConfig({ model, maxOutputTokens: values.live ? 12000 : undefined })
-  const generate = values.live ? createGenerator(cfg) : scripted
+  const cfg = await resolveConfig({
+    model,
+    runTimeoutSeconds: values.qwen4 ? 600 : undefined,
+    maxOutputTokens: values.live ? Number(values['max-tokens'] ?? (values.qwen4 ? 256 : 12000)) : undefined,
+  })
+  const generate = values.qwen4 ? createQwenGenerator(cfg.maxOutputTokens) : values.live ? createGenerator(cfg) : scripted
   await mkdir(reportRoot, { recursive: true, mode: 0o700 })
   const timestamp = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date()).replace(' ', 'T').replaceAll(':', '-')
   const label = value => value === 'none' ? 'off' : value ?? 'default'
@@ -363,7 +400,7 @@ async function main() {
   logFile = join(dir, 'run.log')
   const file = join(dir, 'report.json')
   const start = performance.now()
-  const report = { runId: basename(dir), outputDirectory: dir, requestedCases: values.case ? [values.case] : cases, startedAt: new Date().toISOString(), mode: values.live ? 'live' : 'offline', model: model?.name,
+  const report = { runId: basename(dir), outputDirectory: dir, requestedCases: values.case ? [values.case] : cases, startedAt: new Date().toISOString(), mode: values.live ? 'live' : 'offline', model: values.qwen4 ? qwenModel : model?.name,
     ...(values.live && { disableExtractThinking, reasoning: {
       effort: reasoning.effort ?? 'provider-default', extractEffort: reasoning.extractEffort ?? 'provider-default', gradeEffort: reasoning.gradeEffort,
     }, maxOutputTokens: cfg.maxOutputTokens, callTimeoutSeconds: cfg.runTimeoutSeconds }), cases: [] }

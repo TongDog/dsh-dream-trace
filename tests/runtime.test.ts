@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { createUserMessage, LlmAdapter, ToolCallId, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, LlmAdapter, LlmError, ReasoningEffortId, ToolCallId, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SqliteSessionQuery from '@deepseek-ai/dsh-session-query-sqlite'
@@ -43,7 +43,8 @@ class ScriptedAdapter extends LlmAdapter {
   responder?: (request: GenerateOptions) => string | Promise<string>
 
   override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-    return Promise.resolve({ provider, id: model, name: model, contextWindow: 128000, defaultMaxTokens: 4096 })
+    return Promise.resolve({ provider, id: model, name: model, contextWindow: 128000, defaultMaxTokens: 4096,
+      reasoning: { efforts: ['off', 'low', 'high', 'max'].map(name => ({ id: ReasoningEffortId(name), name })) } })
   }
 
   async *stream(request: GenerateOptions): AsyncIterable<StreamChunk> {
@@ -140,6 +141,23 @@ async function send(agent: Agent, text: string): Promise<void> {
   assert.ok(end, 'a completed durable turn must exist')
 }
 
+test('account balance failures reach the run status and its log', async () => {
+  const f = await fixture()
+  try {
+    const source = await f.harness.create(SessionId('balance-test'), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+    await send(source, instruction)
+    await f.ctx.sessionPersistence.flush()
+    f.adapter.responder = () => { throw new LlmError('Insufficient Balance', 'ACCOUNT_QUOTA', { status: 402 }) }
+
+    await assert.rejects(f.ctx.dreaming.run(f.projectRoot), { code: 'ACCOUNT_QUOTA' })
+    const snapshot = await f.ctx.dreaming.snapshot(f.projectRoot)
+    const failure = snapshot.runLog?.at(-1)
+    assert.equal(failure?.stage, 'failed')
+    assert.equal(failure?.errorCode, 'ACCOUNT_QUOTA')
+    assert.match(failure?.detail ?? '', /insufficient balance/i)
+  } finally { await f.close() }
+})
+
 test('real DSH sessions produce persistent memories and later logged recall without recursive workers', { timeout: 30000 }, async () => {
   const f = await fixture()
   try {
@@ -147,6 +165,10 @@ test('real DSH sessions produce persistent memories and later logged recall with
     await send(source, instruction)
     await f.ctx.sessionPersistence.flush()
 
+    const { storageDirectory } = await f.ctx.dreaming.snapshot(f.projectRoot)
+    const archive = join(storageDirectory, 'worker-sessions')
+    await mkdir(join(archive, '2000-01-01'), { recursive: true })
+    await mkdir(join(archive, 'unmanaged'))
     const result = await f.ctx.dreaming.run(f.projectRoot)
     assert.equal(result.created, 1)
     assert.equal(result.updated, 0)
@@ -163,16 +185,28 @@ test('real DSH sessions produce persistent memories and later logged recall with
     assert.equal(f.adapter.requests.length, requestsAfterFirstRun, 'processed history and workers must not cause more inference')
 
     const sessions = await f.ctx.sessionQuery.listSessions()
-    const workers = sessions.filter(record => record.header.id.startsWith('dreaming-worker-'))
-    assert.equal(workers.length, 3, 'candidate extraction, merge and semantic review each have an auditable session')
-    for (const record of workers) {
-      assert.equal(record.persisted, true)
-      assert.equal(record.live, false)
-      const replay = await f.ctx.sessionQuery.readSession(record.header.id)
-      assert.ok(replay.events.some(event => event.type === 'user/message'))
-      assert.ok(replay.events.some(event => event.type === 'assistant/message'))
-      assert.ok(replay.events.some(event => event.type === 'turn/end'))
-    }
+    assert.deepEqual(sessions.map(record => record.header.id), [source.id])
+    const buckets = (await readdir(archive)).sort()
+    assert.deepEqual(buckets.filter(name => !/^\d{4}-\d{2}-\d{2}$/.test(name)), ['unmanaged'])
+    assert.ok(!buckets.includes('2000-01-01'))
+    const audit = new Context()
+    try {
+      await mountAgentLoopTestDependencies(audit)
+      const day = buckets.find(name => name !== 'unmanaged')!
+      await audit.plugin(JsonlPersistence, { root: join(archive, day) })
+      const workers = await audit.sessionPersistence.list()
+      assert.equal(workers.length, 3, 'extraction, merge and review keep private replay logs')
+      for (const { header } of workers) {
+        assert.match(header.id, /^dreaming-worker-/)
+        const handle = await audit.sessionPersistence.open(header.id, 'read')
+        try {
+          const { events } = await handle.read()
+          assert.ok(events.some(event => event.type === 'user/message'))
+          assert.ok(events.some(event => event.type === 'assistant/message'))
+          assert.ok(events.some(event => event.type === 'turn/end'))
+        } finally { await handle.close() }
+      }
+    } finally { await audit.fiber.dispose() }
 
     const next = await f.harness.create(SessionId('next-conversation'), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
     await send(next, 'What should I remember before working on this project?')
@@ -233,6 +267,7 @@ test('cancelling a live worker leaves memory unpublished and permits a clean ret
     const run = f.ctx.dreaming.run(f.projectRoot, cancellation.signal)
     const rejected = assert.rejects(run)
     await Promise.race([started, run.then(() => { throw new Error('The worker did not start before consolidation completed.') })])
+    assert.deepEqual((await f.ctx.sessionQuery.listSessions()).map(record => record.header.id), [source.id])
     const live = f.ctx.dreaming.runLog(f.projectRoot)!
     assert.deepEqual(live.entries.map(entry => entry.stage), ['collect', 'extract'])
     assert.equal(live.turns.length, 1)
@@ -242,7 +277,7 @@ test('cancelling a live worker leaves memory unpublished and permits a clean ret
     cancellation.abort(new Error('The user cancelled the memory pass.'))
     await rejected
     const failed = await f.ctx.dreaming.snapshot(f.projectRoot)
-    assert.deepEqual(failed.runLog?.map(entry => entry.stage), ['collect', 'extract', 'failed'])
+    assert.deepEqual(failed.runLog?.map(entry => entry.stage), ['collect', 'extract', 'cancelled'])
     assert.ok(failed.runLog?.at(-1)?.detail)
     assert.equal(f.ctx.dreaming.runLog(f.projectRoot)!.entries.at(-1)?.stage, 'cancelled')
     assert.equal(observedAbort, true, 'cancellation must reach the actual provider request')
@@ -390,6 +425,28 @@ test('PTC callers keep their executor while memory workers expose neither tools 
   }
 })
 
+test('legacy project output caps migrate to thinking off while preserving other settings', async () => {
+  const f = await fixture({ maxOutputTokens: 1234 })
+  try {
+    const { settings, storageDirectory } = await f.ctx.dreaming.snapshot(f.projectRoot)
+    const { reasoningEffort, ...rest } = settings
+    assert.equal(reasoningEffort, 'off')
+    const config = f.ctx.dreaming.config
+    await f.plugin.dispose()
+    await mkdir(storageDirectory, { recursive: true })
+    await writeFile(join(storageDirectory, 'settings.json'), JSON.stringify({ ...rest, maxOutputTokens: 20000, turnConcurrency: 2 }))
+    await f.ctx.plugin(Dreaming, config)
+    assert.deepEqual((await f.ctx.dreaming.snapshot(f.projectRoot)).settings, { ...settings, turnConcurrency: 2 })
+    const source = await f.harness.create(SessionId('old-settings'), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+    await send(source, instruction)
+    const before = f.adapter.requests.length
+    await f.ctx.dreaming.run(f.projectRoot)
+    const workers = f.adapter.requests.slice(before)
+    assert.equal(workers.length, 3)
+    assert.ok(workers.every(request => request.maxTokens === 4096 && request.reasoningEffort === 'off'))
+  } finally { await f.close() }
+})
+
 test('selected runs advance only selected cursors and use persisted project settings after restart', { timeout: 30000 }, async () => {
   const f = await fixture()
   try {
@@ -398,7 +455,7 @@ test('selected runs advance only selected cursors and use persisted project sett
       await send(agent, instruction)
     }
     const original = f.ctx.dreaming.config
-    const settings = { ...(await f.ctx.dreaming.snapshot(f.projectRoot)).settings, maxOutputTokens: 1234, turnConcurrency: 1, verify: false }
+    const settings = { ...(await f.ctx.dreaming.snapshot(f.projectRoot)).settings, reasoningEffort: 'low' as const, turnConcurrency: 1, verify: false }
     await f.ctx.dreaming.saveSettings(f.projectRoot, settings)
     await f.plugin.dispose()
     await f.ctx.plugin(Dreaming, original)
@@ -406,13 +463,19 @@ test('selected runs advance only selected cursors and use persisted project sett
     await assert.rejects(f.ctx.dreaming.run(f.projectRoot, undefined, []))
     await assert.rejects(f.ctx.dreaming.run(f.projectRoot, undefined, ['unknown']), /not available/)
     const before = f.adapter.requests.length
+    const estimate = (ids: string[]) => f.ctx.dreaming.estimateTokens(f.projectRoot, ids)
+    const single = await estimate(['selected-b'])
+    assert.ok(single > 0)
+    assert.ok(await estimate(['selected-a', 'selected-b']) > single)
+    assert.equal(f.adapter.requests.length, before)
     const result = await f.ctx.dreaming.run(f.projectRoot, undefined, ['selected-b'])
+    assert.equal(await estimate(['selected-b']), 0)
     assert.equal(result.processedSessions, 1)
     const log = f.ctx.dreaming.runLog(f.projectRoot)!
     assert.deepEqual([...new Set(log.turns.map(turn => turn.session))], ['selected-b'])
     const requests = f.adapter.requests.slice(before)
     assert.equal(requests.length, 2, 'saved verify=false suppresses the review call')
-    assert.ok(requests.every(request => request.maxTokens === 1234))
+    assert.ok(requests.every(request => request.maxTokens === 4096 && request.reasoningEffort === 'low'))
     const { readFile } = await import('node:fs/promises')
     const snapshot = await f.ctx.dreaming.snapshot(f.projectRoot)
     const state = JSON.parse(await readFile(join(snapshot.storageDirectory, `revision-${snapshot.revision}.json`), 'utf8'))
@@ -465,7 +528,15 @@ test('manual event-sized batches count sessions once and freeze newly arriving t
       const text = request.messages.filter(message => message.role === 'user').flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).find(text => text.startsWith('{"'))!
       const payload = JSON.parse(text)
       if (payload.turns) {
-        if (!addedTurn) { addedTurn = true; await send(sources[0], instruction) }
+        if (!addedTurn) {
+          const log = f.ctx.dreaming.runLog(f.projectRoot)!
+          assert.deepEqual(log.turns.map(turn => [turn.session, turn.turn]), [
+            ['event-a', 1], ['event-a', 2], ['event-b', 1], ['event-b', 2],
+          ])
+          assert.equal(log.entries.filter(entry => entry.stage === 'extracted').length, 0)
+          addedTurn = true
+          await send(sources[0], instruction)
+        }
         return JSON.stringify({ candidates: [], readRequests: [] })
       }
       return JSON.stringify({ updates: [], retire: [] })
@@ -475,7 +546,9 @@ test('manual event-sized batches count sessions once and freeze newly arriving t
     assert.equal(result.sessionsRead, 2)
     assert.equal(result.eventsSelected, 8)
     assert.equal(result.deferred, false)
-    assert.equal(f.ctx.dreaming.runLog(f.projectRoot)!.turns.length, 4)
+    const log = f.ctx.dreaming.runLog(f.projectRoot)!
+    assert.equal(log.turns.length, 4)
+    assert.equal(log.entries.filter(entry => entry.stage === 'extracted').length, 4)
     const later = await f.ctx.dreaming.run(f.projectRoot, undefined, ['event-a', 'event-b'])
     assert.equal(later.processedSessions, 1)
     assert.equal(later.eventsSelected, 2, 'a newly arrived turn is left for a future run')
@@ -492,6 +565,7 @@ test('automatic runs retain one-batch budgets instead of draining all conversati
     const result = await f.ctx.dreaming.run(f.projectRoot)
     assert.equal(result.processedSessions, 1)
     assert.equal(result.deferred, true)
+    assert.equal(f.ctx.dreaming.runLog(f.projectRoot)!.turns.length, 1)
   } finally { await f.close() }
 })
 
@@ -535,4 +609,115 @@ test('one slow model call is aborted without publishing and releases workers for
     f.adapter.responder = undefined
     assert.equal((await f.ctx.dreaming.run(f.projectRoot, undefined, ['timeout-slow'])).created, 1)
   } finally { await f.close() }
+})
+
+test('a missing project is diagnosed while a same-named user preset gets scoped recall', async t => {
+  const f = await fixture()
+  t.after(f.close)
+  const config = f.ctx.dreaming.config
+  await f.plugin.dispose()
+  const missing = join(f.unrelatedRoot, 'missing')
+  await f.ctx.plugin(Dreaming, { ...config, projectRoots: [missing, f.projectRoot] })
+  assert.deepEqual(f.ctx.dreaming.listProjects(), [f.projectRoot])
+  assert.ok(f.ctx.dreaming.diagnostics().some(entry => entry.root === missing))
+  const { agent: source } = await f.ctx.agents.create({ sessionId: SessionId('custom-worker-preset'),
+    agentOptions: { provider: 'test', model: 'test' }, meta: { cwd: f.projectRoot, agentPreset: 'dreaming-worker' } })
+  assert.equal(source.session.header.agentPreset, 'dreaming-worker')
+  await send(source, instruction)
+  assert.equal(await f.ctx.dreaming.projectForAgent(source), f.projectRoot)
+  assert.equal((await f.ctx.dreaming.run(f.projectRoot)).created, 1)
+  await f.ctx.workingDirectory.set(source, f.unrelatedRoot)
+  await send(source, 'What is the working directory?')
+  const current = f.adapter.requests.filter(request => request.sessionId === source.id).at(-1)!
+  // Memory used by prior model calls can remain in conversation history. Only
+  // the currently assembled context must be revoked.
+  assert.doesNotMatch(requestText(current), /Project memory \(revision 1\)/)
+})
+
+test('repeated model requests reuse the project index and a damaged sibling does not interrupt chat', async t => {
+  const { MemoryStore } = await import('../src/core/store.ts')
+  const f = await fixture()
+  t.after(f.close)
+  const config = f.ctx.dreaming.config
+  await f.plugin.dispose()
+  await f.ctx.plugin(Dreaming, { ...config, projectRoots: [f.projectRoot, f.unrelatedRoot] })
+  const source = await f.harness.create(SessionId('hot-path'), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+  await send(source, instruction)
+  await f.ctx.dreaming.run(f.projectRoot)
+  const sibling = await f.ctx.dreaming.snapshot(f.unrelatedRoot)
+  await writeFile(join(sibling.storageDirectory, 'current.json'), '{invalid')
+  await delay(1100)
+  const reads = t.mock.method(MemoryStore.prototype, 'read')
+  for (const message of ['Recall A', 'Recall B']) await send(source, message)
+  assert.equal(reads.mock.callCount(), 0)
+  assert.match(requestText(f.adapter.requests.at(-1)!), /Project memory \(revision 1\)/)
+  assert.equal((await f.ctx.dreaming.search(f.projectRoot, 'unit test')).length, 1)
+})
+
+test('automatic input failure for one session survives restart and permits the next session', async t => {
+  const { CoreError, MemoryStore } = await import('../src/core/index.ts')
+  const f = await fixture({ maxSessionsPerRun: 1 })
+  t.after(f.close)
+  for (const id of ['earlier', 'later']) {
+    const source = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+    await send(source, instruction)
+  }
+  const fail = t.mock.method(MemoryStore.prototype, 'optimistic', async () => { throw new CoreError('INPUT_LIMIT', 'prepared input too large') })
+  await assert.rejects(f.ctx.dreaming.run(f.projectRoot, undefined, undefined, true), { code: 'BATCH_INPUT_LIMIT' })
+  fail.mock.restore()
+  const config = f.ctx.dreaming.config
+  await f.plugin.dispose()
+  await f.ctx.plugin(Dreaming, config)
+  const run = await f.ctx.dreaming.run(f.projectRoot, undefined, undefined, true)
+  assert.equal(run.processedSessions, 1)
+  const facts = (await f.ctx.dreaming.snapshot(f.projectRoot)).memories
+  assert.equal(facts[0].sources[0].sessionId, 'later')
+})
+
+test('an automatic revision conflict holds only the losing revision and retries the committed revision after restart', async t => {
+  const { MemoryStore } = await import('../src/core/store.ts')
+  const { openSchedule } = await import('../src/background.ts')
+  const f = await fixture()
+  t.after(f.close)
+  const source = await f.harness.create(SessionId('conflict-source'), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+  await send(source, instruction)
+  const { storageDirectory } = await f.ctx.dreaming.snapshot(f.projectRoot)
+  const store = new MemoryStore(storageDirectory, basename(storageDirectory))
+  f.adapter.responder = async () => {
+    await store.transact(async state => state)
+    return '{"candidates":[]}'
+  }
+  await f.ctx.dreaming['autoRun'](f.projectRoot)
+  assert.equal((await store.read()).revision, 1)
+  const db = await openSchedule(storageDirectory)
+  try {
+    const retry = db.prepare('SELECT fingerprint, after FROM retry WHERE id=1').get()!
+    assert.equal(JSON.parse(String(retry.fingerprint))[0], 0)
+    assert.equal(retry.after, Number.MAX_SAFE_INTEGER)
+  } finally { db.close() }
+
+  const config = f.ctx.dreaming.config
+  await f.plugin.dispose()
+  await f.ctx.plugin(Dreaming, config)
+  f.adapter.responder = undefined
+  await f.ctx.dreaming['autoRun'](f.projectRoot)
+  assert.equal((await store.read()).revision, 2)
+  assert.ok((await store.read()).cursors[source.id] >= 0)
+})
+
+test('a successful narrowed retry restores the configured automatic batch size', async t => {
+  const { CoreError, MemoryStore } = await import('../src/core/index.ts')
+  const f = await fixture({ maxSessionsPerRun: 3 })
+  t.after(f.close)
+  for (const id of ['batch-a', 'batch-b', 'batch-c']) {
+    const agent = await f.harness.create(SessionId(id), { provider: 'test', model: 'test' }, { cwd: f.projectRoot })
+    await send(agent, instruction)
+  }
+  const fail = t.mock.method(MemoryStore.prototype, 'optimistic', async () => { throw new CoreError('INPUT_LIMIT', 'combined batch too large') })
+  const run = () => f.ctx.dreaming.run(f.projectRoot, undefined, undefined, true)
+  await assert.rejects(run(), { code: 'BATCH_INPUT_LIMIT' })
+  fail.mock.restore()
+  f.adapter.responder = () => '{"candidates":[]}'
+  assert.equal((await run()).processedSessions, 1)
+  assert.equal((await run()).processedSessions, 2)
 })

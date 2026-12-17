@@ -70,3 +70,48 @@ test('statistics view filters conversations without allocating shared tokens and
   assert.equal(total(render()), '160', 'stale selection returns to project totals')
   assert.equal(nodes(context.renderUsage({ usage: undefined, t: (key: string) => key })).some(node => node.props?.role === 'img'), false)
 })
+
+test('a broken legacy usage record does not hide verified totals', async t => {
+  const { mkdir, writeFile } = await import('node:fs/promises')
+  const dir = await mkdtemp(join(tmpdir(), 'dream-usage-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await mkdir(join(dir, 'usage'))
+  await writeFile(join(dir, 'usage', 'bad.json'), '{')
+  const generate = meteredGenerate(dir, ['ok'], async () => '{}')
+  await generate('', '')
+  const usage = await readUsage(dir)
+  assert.equal(usage.totals.calls, 1)
+  assert.equal(Reflect.get(usage, 'incomplete'), true)
+})
+
+test('legacy accounting imports once and rebuilds its summary from compressed call records', async t => {
+  const { mkdir, writeFile } = await import('node:fs/promises')
+  const { DatabaseSync } = await import('node:sqlite')
+  const dir = await mkdtemp(join(tmpdir(), 'usage-archive-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const legacy = join(dir, 'usage')
+  await mkdir(legacy)
+  const record = { sessionIds: ['project'], at: '2026-01-01', failed: false, calls: 1, unknownCalls: 0,
+    promptTokens: 2, completionTokens: 1, totalTokens: 3, cachedTokens: 0, reasoningTokens: 0 }
+  for (let i = 0; i < 256; i++) await writeFile(join(legacy, i + '.json'), JSON.stringify(record))
+  const [initial, concurrent] = await Promise.all([readUsage(dir), readUsage(dir)])
+  assert.deepEqual(concurrent, initial)
+  assert.equal(initial.totals.totalTokens, 768)
+  assert.deepEqual(await readUsage(dir), initial)
+  const db = new DatabaseSync(join(dir, 'usage-archive.sqlite'))
+  db.exec('DROP TABLE groups')
+  t.after(() => db.close())
+  const rebuilding = readUsage(dir)
+  const { setTimeout: delay } = await import('node:timers/promises')
+  const deadline = Date.now() + 5000
+  while (!db.prepare('SELECT cursor FROM group_rebuild WHERE cursor>0').get()) {
+    assert.ok(Date.now() < deadline, 'rebuild must release the database between batches')
+    await delay(2)
+  }
+  const generate = meteredGenerate(dir, ['new'], async () => '{}')
+  await generate('', '')
+  const summary = await rebuilding
+  assert.equal(summary.totals.calls, 257)
+  assert.equal(summary.totals.totalTokens, 768)
+  assert.deepEqual(await readUsage(dir), summary)
+})

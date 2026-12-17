@@ -10,6 +10,9 @@ export interface TranscriptOptions {
     maxSessions: number;
     maxChars: number;
     maxEvents: number;
+    skipSession?: (id: string, cursor: number) => boolean;
+    onBlocked?: (id: string, cursor: number, seq: number, reason: string, retryAfter?: number) => void;
+    onDrained?: (id: string, cursor: number) => void;
 }
 /** Accounting describes evidence selection, including intentional scope exclusions. */
 export interface TranscriptCollection {
@@ -37,8 +40,18 @@ export declare class TranscriptError extends Error {
  * @throws TranscriptError when a single pending turn cannot fit or a cursor splits a turn.
  */
 export declare function collectTranscripts(query: TranscriptQuery, options: TranscriptOptions, signal?: AbortSignal): Promise<TranscriptCollection>;
+type TranscriptScope = Pick<TranscriptOptions, 'projectRoot' | 'sessionIds' | 'cursors'>;
+/** List the whole manual selection from the same frozen snapshots used by bounded batches. */
+export declare function listPendingTurns(query: TranscriptQuery, scope: TranscriptScope, signal?: AbortSignal): Promise<{
+    session: string;
+    turn: number;
+    preview: string;
+}[]>;
+/** Estimate pending visible text locally. Skip prompts, binary attachments and model output costs. */
+export declare function estimateTranscriptTokens(query: TranscriptQuery, scope: TranscriptScope, signal?: AbortSignal): Promise<number>;
 /** Metadata only: never read foreign or worker conversation bodies for the picker. */
 export declare function listProjectSessions(query: TranscriptQuery, projectRoot: string, signal?: AbortSignal): Promise<{
     id: string;
     createdAt: string;
 }[]>;
+export {};

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, constants, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -7,8 +7,43 @@ import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import type { ImageBlock } from '@deepseek-ai/dsh-llm'
 import type { ReadAttachment } from './turn-extraction.ts'
 
-const run = promisify(execFile)
+const execute = promisify(execFile)
 const byteLimit = 16 * 1024 * 1024
+
+const readerNames = ['python3', 'pdftotext', 'pdftoppm', 'tesseract'] as const
+type ReaderName = typeof readerNames[number]
+const binaries = new Map<ReaderName, Promise<string | undefined>>()
+function binary(name: ReaderName) {
+  if (!binaries.has(name)) binaries.set(name, (async () => {
+    for (const folder of ['/usr/bin', '/opt/homebrew/bin', '/usr/local/bin']) {
+      const path = join(folder, name)
+      try { await access(path, constants.X_OK); return path } catch { /* Try the next installation directory. */ }
+    }
+  })())
+  return binaries.get(name)!
+}
+export async function missingReaders() {
+  const paths = await Promise.all(readerNames.map(binary))
+  return readerNames.filter((_, i) => !paths[i])
+}
+
+let active = 0
+const waiting = new Set<() => void>()
+async function reserve(signal: AbortSignal) {
+  signal.throwIfAborted()
+  if (active < 2) active++
+  else await new Promise<void>((resolve, reject) => {
+    const take = () => { signal.removeEventListener('abort', cancel); resolve() }
+    const cancel = () => { waiting.delete(take); reject(signal.reason) }
+    waiting.add(take)
+    signal.addEventListener('abort', cancel, { once: true })
+  })
+  return () => {
+    const next = waiting.values().next().value
+    if (next) { waiting.delete(next); next() } else active--
+  }
+}
+let languages: string[] | undefined
 
 // Read the main document body in paragraph order, including table cells.
 const docxText = `
@@ -25,8 +60,8 @@ for paragraph in document.iter(ns + 'p'):
 
 // Only immutable objects supplied by the collector can reach this reader.
 // External utilities receive private temporary paths and fixed argument arrays.
-export function attachmentReader(store: Pick<AttachmentStore, 'readImage' | 'readFileStream'> | undefined, signal: AbortSignal, describe?: (image: ImageBlock, question: string) => Promise<string>): ReadAttachment {
-  return async (block, page, question) => {
+export function attachmentReader(store: Pick<AttachmentStore, 'readImage' | 'readFileStream'> | undefined, parentSignal: AbortSignal, describe?: (image: ImageBlock, question: string, signal: AbortSignal) => Promise<string>, externalReaders = false): ReadAttachment {
+  return async (block, page, question, signal = parentSignal) => {
     signal.throwIfAborted()
     if (!store || block.attachment.bytes > byteLimit) return
     // Treat a missing stored object as unavailable. A failed model call is a
@@ -34,9 +69,15 @@ export function attachmentReader(store: Pick<AttachmentStore, 'readImage' | 'rea
     if (block.type === 'image' && describe) {
       try { await store.readImage(block.attachment, signal) }
       catch { signal.throwIfAborted(); return }
-      return { text: await describe(block, question), kind: 'assistant' }
+      return { text: await describe(block, question, signal), kind: 'assistant' }
     }
     const options = { signal, timeout: 10000, maxBuffer: 2 * 1024 * 1024, encoding: 'utf8' as const }
+    const run = async (name: ReaderName, args: string[], opts: typeof options) => {
+      const path = await binary(name)
+      if (!path) throw new Error('Unavailable attachment reader: ' + name)
+      return execute(path, args, opts)
+    }
+    let release: (() => void) | undefined
     let directory: string | undefined
     try {
       let docx = false
@@ -58,6 +99,9 @@ export function attachmentReader(store: Pick<AttachmentStore, 'readImage' | 'rea
           return { text: new TextDecoder('utf-8', { fatal: true }).decode(data), kind: 'tool' }
         }
       }
+      if (!externalReaders) return
+      release = await reserve(signal)
+      signal.throwIfAborted()
       directory = await mkdtemp(join(tmpdir(), 'dreaming-attachment-'))
       const input = join(directory, 'input')
       await writeFile(input, data, { mode: 0o600, signal })
@@ -75,8 +119,10 @@ export function attachmentReader(store: Pick<AttachmentStore, 'readImage' | 'rea
         await run('pdftoppm', [...pages, '-scale-to', '1800', '-singlefile', '-png', input, output], options)
         raster = output + '.png'
       }
-      const available = (await run('tesseract', ['--list-langs'], options)).stdout.split(/\s+/)
-      const languages = ['eng', 'chi_sim', 'chi_tra'].filter(lang => available.includes(lang))
+      if (!languages) {
+        const available = (await run('tesseract', ['--list-langs'], options)).stdout.split(/\s+/)
+        languages = ['eng', 'chi_sim', 'chi_tra'].filter(lang => available.includes(lang))
+      }
       const args = [raster, 'stdout']
       if (languages.length) args.push('-l', languages.join('+'))
       const { stdout } = await run('tesseract', args, options)
@@ -85,6 +131,7 @@ export function attachmentReader(store: Pick<AttachmentStore, 'readImage' | 'rea
       signal.throwIfAborted()
       // Missing objects, unsupported formats, and unavailable readers have no citable text.
     } finally {
+      release?.()
       if (directory) await rm(directory, { recursive: true, force: true })
     }
   }

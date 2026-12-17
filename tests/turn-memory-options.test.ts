@@ -22,6 +22,14 @@ test('reasoning CLI validates levels and keeps grading independent of the experi
   assert.throws(() => parseTestOptions(['--live', '--no-extract-thinking', '--extract-reasoning-effort', 'high']), /冲突/)
 })
 
+test('local Qwen4 runs live with thinking off for every stage', () => {
+  const options = parseTestOptions(['--qwen4', '--case', '01-orders', '--max-tokens', '2048'])
+  assert.equal(options.values.live, true)
+  assert.deepEqual(options.reasoning, { effort: 'none', extractEffort: 'none', gradeEffort: 'none' })
+  assert.throws(() => parseTestOptions(['--qwen4', '--grade-reasoning-effort', 'high']), /关闭思考/)
+  assert.throws(() => parseTestOptions(['--qwen4', '--max-tokens', '0']), /256–64000/)
+})
+
 test('fixture evaluation sends stage efforts, records them, and refreshes each call deadline', { timeout: 15000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'turn-reasoning-test-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
@@ -106,7 +114,7 @@ test('fixture evaluation sends stage efforts, records them, and refreshes each c
   }
 })
 
-test('fixture evaluation aborts a model call that exceeds its individual deadline', { timeout: 10000 }, async t => {
+test('fixture evaluation aborts a slow extraction and reports the timed out turn', { timeout: 10000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'turn-timeout-test-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const cfg = await resolveConfig({ runTimeoutSeconds: 1 })
@@ -116,7 +124,7 @@ test('fixture evaluation aborts a model call that exceeds its individual deadlin
     try { await delay(3000, undefined, { signal }) }
     catch (error) { aborted = signal.aborted; throw error }
     return '{"candidates":[],"readRequests":[]}'
-  }, true, parseTestOptions(['--live', '--reasoning-effort', 'low']).reasoning), /abort/i)
+  }, true, parseTestOptions(['--live', '--reasoning-effort', 'low']).reasoning), { name: 'TimeoutError', message: /1s: .* · Turn/ })
   assert.equal(aborted, true)
   assert.equal(row.facts, undefined)
   assert.ok(row.summary.elapsedMs >= 1000)

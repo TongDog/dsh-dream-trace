@@ -1,300 +1,141 @@
-# Dreaming for DeepSeek Harness
+<h1 align="center">
+  <img src="docs/assets/dreaming.png" width="720" alt="Dreaming for DeepSeek Harness · 鲸鱼娘抱着被子睡觉，梦里还在电脑前工作">
+</h1>
 
-**把已完成的项目会话，整理成有来源、可纠正、能回滚的长期记忆。**
+<p align="center">
+  <strong>让下一次对话记得项目里的约定，也能查到你当时怎么说的。</strong>
+</p>
+<p align="center">
+  <a href="README.en.md">English</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#整体架构">整体架构</a> ·
+  <a href="README.zh-CN.md">中文使用指南</a> ·
+  <a href="README.zh-CN.md#配置">配置参考</a> ·
+  <a href="codex-plugin/README.md">Codex 插件</a>
+</p>
 
-[English](README.en.md) · [中文使用说明](README.zh-CN.md) · [兼容说明](docs/compatibility.md) · [验证记录](docs/verification.md)
+Dreaming 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的社区记忆插件。它复盘项目中已经结束的对话轮次，把决策、偏好、操作步骤和踩坑经验存到本地。后续对话先加载一份短索引，需要细节时再查正文和证据。
 
-**Codex 用户：**本仓库还提供独立的 [Dream Trace 插件](codex-plugin/README.md)，通过 Codex hooks 采集证据、MCP 检索与复盘，共享下述记忆核心。运行 `npm run pack:codex` 可构建独立安装包，无需安装 dsh。[Codex 验证记录](docs/codex-verification.md)。
+> “报告以后都按北京时间划分自然日。今天评审的文件暂时叫松果星期三。”
 
-Dreaming 是一个面向 **DeepSeek Harness（dsh）** 的社区插件。它回看项目内已完成的会话，提炼操作经验、项目决策、偏好、事实和踩坑记录；后续会话先获得一个简短索引，再按需检索详细内容。每条记忆带有原文引用，内容和处理进度一起保存为可恢复的版本。
-
-插件通过 dsh 的 Agent 循环调用已配置的模型，不训练模型或修改模型权重，也不属于 DeepSeek 或 Anthropic 官方产品。
-
-| 项目 | 当前实现 |
-|---|---|
-| 当前开发版本 | `0.5.1` |
-| npm 包 | [dsh-plugin-dreaming](https://www.npmjs.com/package/dsh-plugin-dreaming) |
-| 兼容基线 | **DeepSeek Harness `0.2.2-rc.1 – 0.2.2-rc.5`** |
-| 运行环境 | Node.js `>=24.9.0` |
-| 使用入口 | Web 侧栏「记忆」、七个智能体工具、可选后台任务 |
-| 存储与检索 | 项目隔离的本地 JSON 版本文件；关键词与中文子串检索 |
-| 默认行为 | 项目列表为空，自动复盘关闭，语义复核开启 |
-| 许可证 | [MIT](LICENSE) |
-
-[快速开始](#快速开始) · [整体架构](#整体架构) · [复盘流程](#复盘流程) · [后续会话如何使用记忆](#后续会话如何使用记忆) · [工具与配置](#工具与配置) · [数据与恢复](#数据与恢复) · [开发与验证](#开发与验证)
+这句话来自[订单对账样例](tests/fixtures/turn-memory/01-orders/conversation.json)。下次做报表时，智能体应该沿用北京时间，文件名则只用这一次。[参考答案](tests/fixtures/turn-memory/01-orders/golden-memory.json)把时区约定追溯到会话 `golden-01-orders` 的第 `19` 号事件，方便回查原话。
 
 ## 快速开始
 
-### 1. 安装插件
+当前源码为 [`dsh-plugin-dreaming`](package.json) **0.6.0**，要求 Node.js **≥ 24.9.0** 和 DSH **≥ 0.2.2-rc.1**。项目已在 DSH `0.2.2-rc.1`、`0.2.2-rc.5`、`0.3.0-rc.2` 上做过集成测试，其他版本请参考[兼容说明](docs/compatibility.md)。
 
-先准备兼容版本的 dsh，并在 dsh 中配置可用模型与凭据。`dsh-plugin-dreaming@0.4.2` 已发布到 [npm](https://www.npmjs.com/package/dsh-plugin-dreaming)，无需克隆仓库即可下载并安装：
+### 1. 安装到正在使用的配置
 
-```sh
-npm pack dsh-plugin-dreaming@0.4.2 --registry=https://registry.npmjs.org/
-dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.4.2.tgz
-```
-
-第一条命令会将安装包下载到当前目录；将第二条命令的路径替换为该文件的绝对路径。这里以现有 `web` 配置为例；使用其他配置时，安装和启动须选择同一个配置。安装或更新后，重启 dsh 并刷新浏览器。
-
-如需从源码构建，在本仓库目录执行：
+先在 DSH 中配置好模型和凭据。在本仓库根目录执行以下命令。`npm pack` 会自动构建插件。
 
 ```sh
 npm ci
-npm run check
 npm pack
-dsh plugin --profile web add /absolute/path/dsh-plugin-dreaming-0.5.1.tgz
+dsh plugin --profile web add "$PWD/dsh-plugin-dreaming-0.6.0.tgz"
 ```
 
-将包路径替换为实际生成文件的绝对路径。以上 npm 包提供 dsh 插件；Codex 版本按 [Dream Trace 安装说明](codex-plugin/README.md) 单独构建和安装。
+桌面版将 `--profile web` 换成 `--profile desktop`。安装或更新后重启对应的 DSH，Web 端再刷新页面。[npm 安装与升级说明](README.zh-CN.md#安装)
 
-### 2. 启用项目
+### 2. 指定允许复盘的项目
 
-默认 `projectRoots: []`，不会读取任何项目历史。创建 `dreaming.patch.yml`，填入实际存在、互不重叠的项目绝对路径：
+默认项目列表为空，自动复盘关闭。创建 `dreaming.patch.yml`，将示例路径换成已有项目的绝对路径。多个项目目录不能重复或互相包含。
 
 ```yaml
 - id: dsh-plugin-dreaming
   config:
     projectRoots:
-      - /absolute/path/to/your-project
-    storageDirectory: /absolute/path/to/dreaming-data
+      - /absolute/path/to/project
     provider: deepseek-official
     model: deepseek-flash
     verify: true
-    autoRunAfterTurn: false
-    autoRunIntervalMinutes: 0
 ```
 
-启动 Web 配置：
+`provider` 和 `model` 应与 DSH 中可用的模型路由一致。Web 端可在配置文件所在目录启动。
 
 ```sh
-dsh web --patch /absolute/path/to/dreaming.patch.yml
+dsh web --patch "$PWD/dreaming.patch.yml"
 ```
 
-`provider` 和 `model` 必须对应 dsh 中可用的模型路由。凭据由 dsh 管理；启用项目意味着允许将采集到的该项目历史发送给配置的模型提供方。
+桌面版在对应配置的插件设置中填写相同字段。**复盘时，选中的对话片段、必要的历史记忆和引文会发给配置的模型服务。** 文本会先经过常见凭据脱敏，仍可能包含敏感信息。发送图片和调用本机文档解析工具都需要另行开启。
 
-### 3. 完成一轮对话并复盘
+### 3. 复盘并核对第一条记忆
 
-在启用的项目中完成至少一轮对话，再打开侧栏「**记忆**」，选择项目并点击「**开始复盘**」。也可以让智能体调用 `dream_run`。当前尚未结束的回合会留到下一次复盘。
+1. 在已启用的项目里完成一轮有明确约定的对话，例如“这个项目的日报按北京时间划分自然日”。
+2. 打开侧栏 **记忆 → 开始复盘**，勾选对话，查看待处理文本的 token 估算，再点 **确认并开始复盘**。
+3. 在 **复盘日志** 查看每轮进度。完成后在 **记忆库** 选中一条记忆，展开详情，在 **来源与证据** 中核对原话。
+4. 在同一项目开启新对话，问“日报按哪个时区切日？请查项目记忆并给出来源”。也可以直接让智能体调用 `memory_search` 和 `memory_read`。
 
-面板支持中英文与明暗主题，可以搜索和筛选记忆、查看原文证据、移除记录及恢复历史版本。工具或后台任务更新数据后，点击「刷新」读取最新状态。具体操作见[中文使用说明](README.zh-CN.md#在界面中查看和管理记忆)。
-
-面板右上角显示当前插件版本，并提供「**检查更新**」按钮，打开页面时也会自动检查一次。检查只读取公开清单中的版本号，不发送项目或记忆数据；结果按 30 分钟缓存，网络失败不会显示为面板错误。发现新版本时会显示当前版本、最新版本和仓库链接。该功能只做提示，不会自动改写已安装依赖。更新时可按上述步骤下载并安装 npm 上的新版本，将命令中的版本号和文件名同步替换；从源码安装时需要重新构建和打包。更新后重启 dsh 并刷新浏览器。
-
-需要自动复盘时，设置 `autoRunAfterTurn: true`，或把 `autoRunIntervalMinutes` 设为正数。定时任务只在 dsh Host 运行期间执行；重启后可按持久化游标继续，但不会补跑错过的每个定时点。
+没有生成新记忆时，先查看[如何判断复盘结果](#如何判断复盘结果)。新版本可能只记录了处理进度。
 
 ## 整体架构
 
-项目采用 **dsh 宿主适配层 + 独立记忆核心 + 可选 Web 客户端** 的结构。`DreamingService` 是统一操作入口；`src/core/` 不依赖 dsh 服务，通过注入的 `Generate` 函数请求模型。会话日志、Agent 循环和上下文装配由 dsh 提供，派生记忆由插件单独存储。
+![Dreaming 架构。上图为会话采集、逐轮提取、合并复核与版本写入，下图为索引注入、按需读取和 Wiki 主题页。](docs/assets/architecture.svg)
 
-```mermaid
-flowchart TB
-    subgraph Entry[使用入口]
-        UI[Web 记忆面板]
-        Tools[七个智能体工具]
-        Auto[回合结束延迟 / 周期定时器]
-    end
+**图 1　项目记忆的写入与读取。**（a）三个并行分支表示默认同时提取的轮数。合并时读取旧记忆与引文，每批将通过检查的变更和会话游标一起保存。（b）智能体可以读取显式共享的 L1 结论，Wiki 仅引用本项目内允许使用且有据可查的记忆。[查看矢量原图](docs/assets/architecture.svg)
 
-    subgraph Adapter[dsh 宿主适配层]
-        Bridge[可选 dreamingUi Remote 桥接]
-        Service[DreamingService<br/>项目范围 / 操作互斥 / 生命周期]
-        Collector[collectTranscripts<br/>完整回合与增量证据]
-        Worker[generateInSession<br/>独立、无工具工作会话]
-    end
+[DreamingService](src/index.ts) 负责确定项目、调度任务和刷新索引。[Web 面板](client/source.js) 通过 DSH 的 Remote 通道调用插件注册的 [`dreamingUi` 接口](src/ui-bridge.ts)，只有宿主所有者能通过该接口管理记忆。没有 Web 桥接时，终端仍可使用七个工具、后台复盘和索引注入。
 
-    subgraph Core[记忆核心 · src/core]
-        Engine[DreamEngine<br/>提案 / 引用校验 / 语义复核]
-        Store[MemoryStore<br/>版本 / 校验和 / 跨进程写锁]
-        Recall[searchMemory / readMemory / renderIndex]
-    end
+| 入口 | 一次处理多少 | 何时继续 |
+| --- | --- | --- |
+| 面板勾选对话 | 固定每个所选对话首次读取时的内容，分批处理 | 自动继续到选中内容处理完。关闭页面后宿主继续运行，可重新打开并取消 |
+| 智能体调用 `dream_run` | 当前项目的一批完整回合 | 返回 `deferred: true` 时可再次调用 |
+| 自动复盘 | 每次触发处理一批 | 回合结束后延迟触发，或等待下个定时点。两种方式默认都关闭 |
 
-    subgraph DSH[DeepSeek Harness 提供]
-        Query[Session Query 与原始会话日志]
-        Runtime[Agent 循环 / LLM / 会话持久化]
-        Prompt[systemPrompt.context<br/>后续会话的索引装配与记录]
-    end
+### 复盘流程
 
-    UI --> Bridge --> Service
-    Tools --> Service
-    Auto --> Service
-    Service --> Collector --> Query
-    Collector -->|TranscriptBatch| Service
-    Service --> Engine
-    Engine -->|Generate 回调| Worker --> Runtime
-    Engine -->|事务| Store
-    Service -->|快照 / 移除 / 回滚| Store
-    Service -->|读取快照后检索或生成索引| Recall
-    Recall -->|受限索引| Prompt
-```
+1. **按项目采集。** [采集器](src/transcripts.ts) 从每个会话上次处理到的事件序号继续，只读在项目内创建的会话。跨出项目的整轮、未结束的轮次、子代理、复盘工作会话、分叉继承内容、注入的上下文和插件自己的工具结果都排除在证据之外。
+2. **逐轮提取。** [提取器](src/turn-extraction.ts) 先给模型看本轮可见文本的首尾、附件信息和可用的相邻反馈。每轮可集中请求一次[补读](src/attachment-reader.ts)，最多四项。候选必须引用本轮实际可见的原文。默认并行三轮，每轮独立计时。
+3. **合并与复核。** [记忆引擎](src/core/engine.ts) 把有引用的候选与旧记忆对照，提出新增、修正或退役。程序检查引用、结构、冲突和长度。默认再由同一模型的独立[工作会话](src/worker.ts)逐项核对结论。工作会话禁用工具，补读由宿主执行。
+4. **逐批保存。** [MemoryStore](src/core/store.ts) 在写锁内核对原版本的哈希，再发布新版本。推理期间仍可管理记忆。如果有人先改了记忆，当前批次会报告 `REVISION_CONFLICT`，保留对方的修改。取消、超时或出错时，先前已提交的批次保留。
 
-### 模块职责与代码入口
+### 如何判断复盘结果
 
-| 模块 | 职责 | 源码 |
-|---|---|---|
-| 服务编排 | 规范化项目目录、建立独立存储、协调复盘/读写、注册触发器、取消与卸载清理 | [src/index.ts](src/index.ts) |
-| 配置 | Cordis 配置声明与运行时严格校验、默认值和预算约束 | [src/config.ts](src/config.ts) |
-| 会话采集 | 查询原始事件，按完整回合选取增量证据，过滤跨项目和派生内容 | [src/transcripts.ts](src/transcripts.ts) |
-| 记忆引擎 | 分配输入预算、生成提案、校验引用、语义复核、应用变更和游标 | [src/core/engine.ts](src/core/engine.ts) |
-| 模型适配 | 创建单次响应的工作会话，禁用工具，等待日志持久化并释放会话资源 | [src/worker.ts](src/worker.ts) |
-| 版本存储 | 写锁、校验和、原子发布、历史遍历、移除与回滚 | [src/core/store.ts](src/core/store.ts) |
-| 数据与召回 | 记忆/引用/提案类型、关键词检索、按 ID 读取、受限索引、凭据模式检查 | [types.ts](src/core/types.ts) · [index.ts](src/core/index.ts) · [security.ts](src/core/security.ts) |
-| 智能体工具 | 注册七个工具，将调用会话映射到允许的项目 | [src/tools.ts](src/tools.ts) |
-| Web 接口 | 所有者权限、准确项目根目录校验、Host/Client 共用的请求与结果协议 | [ui-bridge.ts](src/ui-bridge.ts) · [ui-protocol.ts](src/ui-protocol.ts) |
-| Web 客户端 | React 面板、项目切换、本地筛选、证据详情和管理操作 | [client/source.js](client/source.js) · [locale/](locale/) |
-| 更新检查 | 读取自身版本、请求公开清单、语义化版本比较与非抛出式结果 | [src/update-check.ts](src/update-check.ts) |
+| 结果 | 含义 |
+| --- | --- |
+| `unchanged: true` | 没有新的完整会话片段要处理，未调用模型，也没有写新版本 |
+| `unchanged: false`，变更数均为 0 | 已推进游标。可能没有可用证据、没有候选，或所有变更都被拒绝 |
+| `created`、`updated`、`retired` | 本次实际写入的新增、更新和退役条数 |
+| `reviewDecisions` | 查看合并后逐项校验或复核的决定和原因。缺少或重复的复核决定会使对应变更被拒绝 |
 
-Web 通过 dsh 已有的类型化 Remote 通道调用 `dreamingUi`，不单独启动 HTTP 服务。桥接仅在 `typert` 可用时注册，因此终端或无界面配置仍可使用工具、后台复盘和索引注入。浏览器只允许已认证的 Harness 所有者选择配置内的准确项目根目录；工具根据调用会话的当前工作目录确定项目，没有跨项目路径参数。
-
-### 并发与生命周期
-
-同一项目的 `run`、`forget`、`rollback` 共用服务内互斥控制；重叠的手动操作返回 `BUSY`，后台触发遇到忙碌项目则跳过。不同项目使用不同存储和操作状态。
-
-跨进程写入再由 `MemoryStore` 的写锁保护。**提取和语义复核的模型调用也在写锁内执行**，使提案始终针对锁内读取的当前版本；代价是同项目其他写操作须等本次运行结束后重试。读取仍可获得已发布快照。
-
-每次模型调用独立计时；调用方取消和插件卸载仍会停止整次操作。卸载会取消工作会话、清理定时器并等待进行中的操作结束，已发布的数据保留。`running` 和 `lastRun` 是当前进程状态；记忆、游标和版本历史才是持久化状态。
-
-## 复盘流程
-
-一次运行只处理一个受会话数、事件数和字符预算约束的批次。处理游标 `cursors[sessionId]` 记录已处理完整前缀的结束事件序号，记忆引用则记录具体的 `sessionId`、`seq` 和原文片段。
-
-1. **采集完整回合。** 服务读取已有游标并预留旧记忆、引用和复核提案所需空间，再采集允许项目内尚未处理的回合。超出本批容量的后续回合留到下次；首个待处理完整回合本身装不下时明确报错，保留处理游标供重试。
-2. **取得写锁并重读状态。** 引擎使用最新游标排除已被其他写入处理的前缀。没有新前缀时直接返回，不调用模型、不创建版本。
-3. **提取并校验提案。** 每个 turn 独立发送可见文本预览、附件引用和可用的相邻反馈，默认最多并行提取三个 turn（`turnConcurrency`），返回候选经验和可选的补读请求。宿主最多执行一批四个定向补读，再取完整候选。空候选可直接推进游标；有候选时，另一工作会话对照旧记忆、历史引用和经过校验的证据片段，提出新增、修正或退役。程序检查结构、长度、数量、引用原文和可识别凭据；来源类型与观察时间由宿主补齐。
-4. **按需语义复核。** 默认 `verify: true`，仅在提案有实际变更时，再用同一 provider/model 的独立工作会话检查引用能否支持结论。复核为每项更新和退役返回批准状态与理由。引擎一次提交获批项和游标；被拒的更新或退役保留原记录。全部被拒也会推进游标。漏审、重复编号或未知编号会中止本批，供下次重试。运行结果中的 `reviewDecisions` 可查看逐条决定。工作会话禁用工具执行，输入输出保存在普通 dsh 会话日志中。
-5. **一起发布记忆和游标。** 校验全部通过后，在同一版本中写入内容和处理进度。没有可用文本或模型返回空提案时，也会记录已处理前缀，避免下次重复消耗同一批证据。
-
-采集器排除子代理与 Dreaming 工作会话、分叉继承历史、合成的中断/分叉结束回合、注入上下文及插件自身的工具调用和结果；长文本默认展示首尾，补读使用原事件或 DSH 保存的附件副本。Word（DOCX）可读正文，PDF 可按页提取文字，图片默认本地 OCR。启用 `allowImageReview` 后，请求查看的图片会发给模型，视觉描述保留为助手来源。项目范围过滤和常见凭据脱敏在模型调用前执行。
-
-五组可本地回放的样例、附件和参考记忆见[测试集说明](tests/fixtures/turn-memory/README.md)。在项目根目录执行 `npm run test:turn-memory` 可进行离线验证。
-
-### 结果与可信程度
-
-| 运行结果 | 含义 |
-|---|---|
-| `unchanged: true` | 没有新前缀被处理；未调用模型，也未创建版本 |
-| `unchanged: false`，变更计数均为 0 | 已处理新前缀并发布版本，但只推进了游标 |
-| `created` / `updated` / `retired` 大于 0 | 对应数量的记忆已随新版本发布 |
-| `deferred: true` | 采集时发现后续完整回合超出本批预算；需再次手动运行或等待下一次自动触发 |
-
-`supported` 表示引用支持限定范围内的陈述；`uncertain` 保留不确定性，两者都属于有效记忆。仅有助手断言不能建立 `supported` 记忆。`stale` 表示已退役，不进入工具搜索和自动索引，但仍可在面板或按 ID 读取时查看。
-
-原文匹配证明引用存在，语义复核检查解释是否合理；两者都不保证模型结论永久正确。
-
-模型引用只缺少一层 JSON 转义时，程序仅在补回转义后的片段能逐字匹配同一来源时采用，并将该原文片段同时用于复核和存储。无法匹配、跨会话或跨事件的引用仍会被拒绝。
+单条引文不符时可以跳过该项，继续处理其他候选。若整个响应无法解析，或在发布前发生模型错误，当前批次不会推进游标。[更多排查方法](README.zh-CN.md#常见问题)
 
 ## 后续会话如何使用记忆
 
-在匹配项目的 `agent/pre-step` 阶段，服务读取最新快照，通过 `systemPrompt.context` 提供受限索引。每条带有 ID、层级、标题与证据状态。层级决定哪些结论随请求加载，实际注入内容可以在 dsh 会话日志中查看。
+DSH 装配 `systemPrompt.context` 时，按当前工作目录读取 `dreaming:memory-index`。默认上限为 4,000 字符。记忆是可核对的历史资料，涉及版本、时间或环境时仍需检查当前情况。
 
-| 层级 | 适用范围与例子 | 进入上下文的方式 |
-|---|---|---|
-| L1 全局通用 | 用户明确共享给本插件所有已启用项目的约定 | 优先加载有据可查的短结论 |
-| L2 项目配置 | 当前项目的服务器地址、工具链或用户习惯 | 有据可查时直接加载短结论 |
-| L3 关键经验 | 漏掉会导致发布失败的构建顺序 | 有据可查时直接加载短结论 |
-| L4 常规经验 | 可复用的普通操作 | 索引展示标题，按需读取 |
-| L5 备查细节 | 低频排错细节 | 通过搜索、按 ID 读取或在面板查看 |
+| 层级 | 适合记录 | 自动加载 |
+| --- | --- | --- |
+| L1 全局通用 | 所有者明确共享给全部已启用项目的约定 | 有据可查的短结论 |
+| L2 项目配置 | 项目采用的时区、工具链、偏好 | 有据可查的短结论，同名时优先于 L1 |
+| L3 关键经验 | 遗漏就会导致发布失败的步骤 | 有据可查的短结论 |
+| L4 常规经验 | 可复用的日常操作 | 标题、ID、层级和状态 |
+| L5 备查细节 | 低频排错细节 | 只在需要时检索或按 ID 读取 |
 
-复盘可以调整 L2–L5。旧记录首次读取时按 L4 处理。只有在来源项目显式选择 L1 才会共享，其他项目可读结论，原始证据留在来源项目。可以在 Web 记忆详情的「记忆层级」中改级，也可以让智能体调用 `memory_set_level`。降级、移除或退役会在下一次读取时停止共享；回滚会恢复当时的共享状态。复盘改写已共享的标题或正文后，新内容回到项目内。
+L1–L3 的正文须有证据支持、长度不超过 360 字符且能完整放入索引。否则只尝试放入标题等信息。待确认项只列标题等信息，退役项不参与自动索引和搜索。暂停的记忆也无法按 ID 读取。
 
-在 dsh Web 的经验详情关闭「允许智能体使用」，会暂停后续索引、搜索和按 ID 读取。管理页保留正文与证据，勾选「只看已暂停」可找到记录并恢复。暂停来源项目的 L1 会停止所有项目召回它；在接收项目暂停继承的 L1 只影响当前项目。可见性独立于层级，回滚记忆版本时保留当前选择。已送入聊天的历史内容仍在原会话中。
-
-自动加载受 `maxIndexChars` 总预算约束。超过 360 字符或无法完整放入的结论退回标题；待确认也只显示标题。同标题的已证实 L2 配置在索引中覆盖 L1 默认值，搜索仍可找到两条记录。
-
-```mermaid
-sequenceDiagram
-    participant A as 项目 Agent
-    participant S as DreamingService
-    participant M as MemoryStore
-    participant C as dsh 上下文装配
-    A->>S: agent/pre-step
-    S->>S: 按当前工作目录确定项目
-    S->>M: 读取最新快照
-    M-->>S: 版本、记忆与状态
-    C->>S: 请求 dreaming:memory-index
-    S-->>C: renderIndex 生成受限索引
-    C-->>A: 装配并记录上下文
-    opt 需要相关详情
-        A->>S: memory_search(query) / memory_read(id)
-        S->>M: 读取当前快照
-        M-->>S: 记忆与原文引用
-        S-->>A: 检索结果或完整记录
-    end
-```
-
-当前没有向量数据库。`memory_search` 对有效记忆的标题和内容进行关键词与中文子串匹配，先按命中数排序，命中数相同再比较层级、证据状态和更新时间；Web 搜索在已加载快照中匹配标题、内容和证据原文。两种搜索的范围不同，记忆文本始终应作为可核对的历史数据使用。
+[`memory_search`](src/core/index.ts) 匹配标题和正文，支持中文子串。面板还可以搜索摘要和证据原文。[Wiki](src/core/wiki.ts) 用模型将有据可查的本地记忆整理成相互链接的主题页。页面按 ID 读取当前正文，点击 **查看来源** 即可回到记忆详情。
 
 ## 工具与配置
 
-七个工具与 Web 页面复用同一套服务操作。移除和回滚用于用户要求的管理操作，页面执行前会要求确认。
+在启用的项目中，智能体可以用 `dream_status` 查看状态，用 `dream_run` 执行复盘，用 `memory_search` 和 `memory_read` 查证据。需要调整记忆时，可在来源项目使用 `memory_set_level`、`memory_forget` 或 `dream_rollback`。跨项目共享须由所有者在面板确认。
 
-| 工具 | 参数 | 用途 |
-|---|---|---|
-| `dream_run` | 无 | 对当前项目执行一批复盘 |
-| `dream_status` | 无 | 查询当前版本、运行状态、最近操作结果及可回滚版本 |
-| `memory_search` | `query`、可选 `limit` | 搜索有效记忆；空查询列出有效记录，受返回条数限制 |
-| `memory_read` | `id` | 读取完整记忆及证据，包括退役记录 |
-| `memory_set_level` | `id`、`level`、可选 `expectedRevision` | 调整来源项目记忆的层级；共享为 L1 时须传当前版本 |
-| `memory_forget` | `id` | 从当前版本移除记忆，保留历史版本 |
-| `dream_rollback` | `revision` | 把已提交历史版本的内容和游标恢复为新版本 |
+要让 DSH 在每轮结束后自动复盘，可在配置中设置 `autoRunAfterTurn: true`。默认等待 30 秒，期间又完成一轮就重新计时。也可以将 `autoRunIntervalMinutes` 设为正整数，按分钟定时复盘。两种方式都需要宿主保持运行。
 
-完整配置见[中文配置表](README.zh-CN.md#配置)，校验规则见 [src/config.ts](src/config.ts)。以下参数决定主要行为：
-
-| 配置 | 默认值 | 作用 |
-|---|---|---|
-| `projectRoots` | `[]` | 允许读取的项目范围，需存在且互不重叠 |
-| `storageDirectory` | `$DSH_HOME/dreaming` 或 `~/.dsh/dreaming` | 插件自己的数据目录 |
-| `provider` / `model` | `deepseek-official` / `deepseek-flash` | 提取和复核的模型路由 |
-| `autoRunAfterTurn` / `afterTurnDelaySeconds` | `false` / `30` | 回合结束后延迟复盘，连续触发合并等待 |
-| `autoRunIntervalMinutes` | `0` | 周期复盘；0 表示关闭 |
-| `verify` | `true` | 对实际记忆变更进行独立语义复核 |
-| `maxSessionsPerRun` / `maxEventsPerRun` | `10` / `2000` | 每批选入的会话数与证据事件数上限 |
-| `maxInputChars` / `maxProposalChars` | `60000` / `12000` | 每次模型输入 JSON 数据与提案的字符上限 |
-| `maxFacts` / `maxFactsPerRun` | `100` / `20` | 有效记忆总数与每批变更数上限 |
-| `maxIndexChars` | `4000` | 自动注入索引的字符上限 |
-| `maxOutputTokens` | `6000` | 每个工作会话的模型输出上限 |
-| `runTimeoutSeconds` | `180` | 单次模型调用超时；每次调用独立计时，整次复盘不共用倒计时 |
-
-字符预算不等于计费 token 限额，也不包括固定系统提示等开销。`maxSessionsPerRun` 限制选入批次的会话数，不保证底层只读取这么多个会话。旧记忆和历史引用也占用输入空间，退役记录不计入 `maxFacts`。
+[工具参数](README.zh-CN.md#通过智能体工具使用) · [管理共享与暂停](README.zh-CN.md#共享与暂停) · [复盘设置与用量](README.zh-CN.md#复盘设置与用量) · [全部配置](README.zh-CN.md#配置)
 
 ## 数据与恢复
 
-规范化后的项目路径通过 SHA-256 映射到独立子目录。一个 `MemoryState` 保存记忆 `facts`、会话游标 `cursors` 和版本元数据；每条记忆保留分类、状态、创建/更新时间及带来源类型和观察时间的引用。
+每个项目在 `storageDirectory` 下有独立目录，目录名取规范化项目路径的 SHA-256。默认位置为 `$DSH_HOME/dreaming`，没有设置 `DSH_HOME` 时使用 `~/.dsh/dreaming`。移动项目后需要重新配置，记忆不会自动迁移。
 
-```text
-storageDirectory/
-└── <sha256-of-canonical-project-path>/
-    ├── current.json        # 当前版本号与内容校验和
-    ├── revision-1.json     # 记忆、游标、父版本号及父版本校验和
-    ├── revision-2.json
-    └── .writer.lock/       # 写入期间的跨进程锁
-```
+- **暂停**让智能体暂时无法读取某条记忆。管理页保留记录，随时可以恢复。
+- **移除**从当前版本删除一条本地记忆，保留处理游标。旧版本和原始对话仍可包含这条内容。
+- **回滚**把历史版本的记忆、Wiki 和游标恢复为一个新版本。之后的历史可能再次被处理。当前暂停选择、复盘设置和用量保持不变。
 
-存储先写入版本文件，再原子替换 `current.json` 指针；已提交版本不被修改，历史沿父版本及校验和验证。提取、引用校验或语义复核失败时不会发布版本，也不会推进游标。发布指针后发生持久化或锁释放异常时，可能返回 `COMMIT_UNKNOWN`，须重新读取状态再判断是否重试。
-
-`memory_forget` 保留游标，避免同一段已处理历史立刻重新生成被移除的记忆。回滚创建新版本，并恢复目标版本的内容和游标，因此后续历史可能再次被处理。两者都保留旧版本和原始会话，不等于安全擦除。当前不自动裁剪历史版本，也不维护额外的 Markdown 副本。
-
-### 常见状态与处理
-
-| 状态或错误 | 处理方式 |
-|---|---|
-| 面板没有项目 / 目录未启用 | 检查 `projectRoots`，并确认启动时加载了对应配置 |
-| `unchanged: true` | 确认项目内已有新完成的回合；正在进行的回合不会被采集 |
-| `BUSY` | 等待当前项目的写操作结束后重试 |
-| `BUDGET_EXCEEDED` / `INPUT_LIMIT` | 按错误提示增加输入或事件预算，或减少旧记忆和提案预留占用 |
-| `INVALID_PROPOSAL` / `UNSUPPORTED_EVIDENCE` | 查看提取或复核工作会话；本批尚未发布，可在排查后重试 |
-| `COMMIT_UNKNOWN` / 写请求响应中断 | 先刷新或调用 `dream_status` 核对已发布版本，再决定下一步 |
+升级前先停止宿主写入，完整备份插件数据目录，并单独备份 DSH 会话。写入结果不确定时先刷新面板或调用 `dream_status`。[存储结构、降级与恢复](README.zh-CN.md#数据与恢复)
 
 ## 开发与验证
 
-项目使用 TypeScript、Cordis、Zod、React 和 esbuild。服务端构建与客户端构建使用不同入口：
-
-| 输入 | 输出 / 加载方式 |
-|---|---|
-| `src/**/*.ts` | `tsc` 生成 `lib/` 下的 ESM、类型声明和 source map；包入口为 `lib/index.js` |
-| `client/source.js` + `src/ui-protocol.ts` + `locale/*.json` | esbuild 生成发布用 `client.js`；React 由 dsh 浏览器模块表提供 |
-| `cordis.patch.yml` | 安装包的 Host 插件配置层，默认项目列表为空 |
-| `package.json` 中的 `dsh.client` | 声明 Web 客户端及 remotes、locale、layout、sidebar 依赖 |
-
-修改界面应编辑 `client/source.js`，再运行构建生成 `client.js`。本地检查命令与 CI 一致：
+在仓库根目录安装依赖后运行以下检查。
 
 ```sh
 npm ci
@@ -302,35 +143,17 @@ npm run check
 node scripts/verify-package.mjs
 ```
 
-`npm run check` 依次执行类型检查、测试和构建；安装包核验单独执行，检查打包文件、元数据、真实 ESM 入口及 Client 工厂。测试采用脚本化模型适配器，不需要在线密钥。
+`npm run check` 依次运行类型检查、测试和构建。打包检查会解包并加载实际发布入口。修改 Web 界面请编辑 [client/source.js](client/source.js) 与 [locale/](locale/)，构建时生成 `client.js`。宿主和客户端共用 [Remote 协议](src/ui-protocol.ts)。
 
-发布新版本时必须同步递增 `package.json` 的 `version`（并更新 `package-lock.json` 与安装文件名）。「检查更新」以公开清单中的 `version` 为准；版本号不变时不会提示更新。
+```sh
+node --import tsx tests/fixtures/turn-memory/replay.mjs
+npm run test:turn-memory
+```
 
-| 测试文件 | 主要覆盖范围 |
-|---|---|
-| [config.test.ts](tests/config.test.ts) | 默认值、路径格式、未知字段和预算约束 |
-| [core.test.ts](tests/core.test.ts) | 引用、复核、修正/退役、游标、预算、写锁、校验和与恢复 |
-| [transcripts.test.ts](tests/transcripts.test.ts) | 完整回合、项目/符号链接隔离、分叉历史和内容过滤 |
-| [runtime.test.ts](tests/runtime.test.ts) | 真实 dsh Agent 循环、持久化工作会话、召回、工具、取消和卸载 |
-| [ui-bridge.test.ts](tests/ui-bridge.test.ts) | Client/Host 通道、权限与协议校验、共用操作、更新检查权限与缓存、客户端激活 |
-| [update-check.test.ts](tests/update-check.test.ts) | 语义化版本比较、公开清单成功与失败、多个清单源回退 |
+第一条命令重放五组[虚构项目对话](tests/fixtures/turn-memory/README.md)并核对附件。第二条默认离线验证引文、补读、合并、复核与写入，需要 `python3`、`unzip` 和 Poppler 的 `pdftotext`。脚本化模型的结果只能验证流程。线上模型的提取质量需要单独评测。
 
-已有的 **2026-11-08 验证记录**包含当时的 55 项测试、真实 dsh Web 页面检查，以及一次合成项目指令的在线模型提取与复核；当前测试套件共 100 项。具体环境、用量和边界见[验证记录](docs/verification.md)；这些结果证明所测流程可运行，不代表长期记忆质量基准。自动化检查配置见 [GitHub Actions](.github/workflows/ci.yml)，远程运行结果以实际 CI 为准。
+本仓库也提供独立的 [Dream Trace](codex-plugin/README.md)。它通过 Codex hooks 采集证据，通过 MCP 提供工具，与 Dreaming 共用记忆核心。运行 `npm run pack:codex` 单独打包，无需安装 DSH。
 
-## 当前边界
+[持续集成](.github/workflows/ci.yml) · [历史验证记录](docs/verification.md) · [Codex 验证记录](docs/codex-verification.md) · [设计参考](https://www.anthropic.com/research/components-of-agent-memory) · [MIT 许可证](LICENSE)
 
-当前开发版兼容声明限定于 dsh `0.2.2-rc.1 – 0.2.2-rc.5`，升级 Harness 后需重新验证。当前没有知识 Wiki、图谱可视化、向量检索、跨项目共享或历史版本自动裁剪。
-
-项目隔离采用保守规则：只读取创建于允许目录的会话；回合中切换到项目外，则排除整个回合；在其他项目创建后才切入本项目的会话也不会读取。移动项目目录需要显式重新配置，旧记忆不会自动迁移。
-
-识别式脱敏无法发现所有秘密，原始会话、模型工作会话和历史版本可能保留敏感内容。涉及版本或时间的记忆仍应与当前证据核对。
-
-## 参考与许可
-
-- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)：插件依赖的运行环境。
-- [Anthropic — Components of agent memory](https://www.anthropic.com/research/components-of-agent-memory)：dreaming 与分层记忆的设计参考。
-- [MIT License](LICENSE)：本项目许可证。
-
-Token 统计：在「Token 统计」页签查看当前项目或单个对话的累计用量及占比饼图。仅累计启用该功能后的复盘，不回填历史请求；跨对话合并与审查作为共享消耗在项目中统计一次。失败请求保留已返回的用量，未返回用量的请求标记为未知，记忆回滚不会清除统计。Codex 可通过 `dream_status` 查看相同口径的数据。
-
-手动复盘：点击「开始复盘」后勾选对话，可用「全选」或「清空选择」，确认后仅处理所选对话。已处理内容按游标跳过，会话、事件和输入上限按批生效，手动多选会自动继续下一批，直到所选内容处理完毕。取消、报错或单次模型调用超时会停止后续批次，已保存的批次保留；自动复盘仍只执行一批。「复盘设置」可按项目保存最大输出 token、Turn 并行数、输入/提案字符上限、会话/事件数量、超时、审查及图片审查设置，后续手动和自动复盘使用该设置，重启后仍保留。执行进度在「复盘日志」查看。
+Dreaming 是独立社区项目，与 DeepSeek 和 Anthropic 均无官方隶属关系。

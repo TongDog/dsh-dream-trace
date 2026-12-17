@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { access, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join, relative, isAbsolute } from 'node:path'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
@@ -17,14 +18,14 @@ test('each CLI run updates one static page which also imports historical reports
     for (const directory of directories) await rm(directory, { recursive: true, force: true })
     await buildReportIndex()
   })
-  const reports = await mkdtemp('/private/tmp/turn-report-test-')
+  const reports = await mkdtemp(join(tmpdir(), 'turn-report-test-'))
   t.after(() => rm(reports, { recursive: true, force: true }))
   const viewer = join(root, 'tmp/turn-memory-tests/report.html')
   assert.match(await readFile(await buildReportIndex(reports), 'utf8'), /暂无测试结果/)
   for (let i = 0; i < 2; i++) {
     const caseId = i === 0 ? '01-orders' : '02-museum'
     const { stdout } = await exec(process.execPath, ['--import', fileURLToPath(new URL('../node_modules/tsx/dist/loader.mjs', import.meta.url)),
-      join(root, 'scripts/test-turn-memory.mjs'), '--case', caseId], { cwd: '/private/tmp', maxBuffer: 2 * 1024 * 1024 })
+      join(root, 'scripts/test-turn-memory.mjs'), '--case', caseId], { cwd: reports, maxBuffer: 2 * 1024 * 1024 })
     const path = stdout.match(/报告：\s*(.+)/)![1].trim()
     const rel = relative(join(root, 'tmp/turn-memory-tests'), path)
     assert.ok(!rel.startsWith('..') && !isAbsolute(rel), path)
@@ -69,7 +70,7 @@ test('each CLI run updates one static page which also imports historical reports
 
 
 test('failed live tests preserve their diagnostics and partial usage without making network calls', { timeout: 20000 }, async t => {
-  const stub = await mkdtemp('/private/tmp/turn-output-failure-')
+  const stub = await mkdtemp(join(tmpdir(), 'turn-output-failure-'))
   t.after(() => rm(stub, { recursive: true, force: true }))
   const preload = join(stub, 'fetch.mjs')
   await writeFile(preload, "globalThis.fetch = async () => new Response('fixture provider failure', { status: 503 })")

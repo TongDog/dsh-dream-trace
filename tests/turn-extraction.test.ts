@@ -204,3 +204,30 @@ test('a failed turn cancels sibling workers before returning and leaves queued t
   assert.deepEqual(started, [1, 2])
   assert.equal(siblingExited, true)
 })
+
+test('attachment reading and the second extraction share the focus turn deadline', async t => {
+  const deadline = new AbortController()
+  const timer = t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    assert.equal(ms, 2000)
+    return deadline.signal
+  })
+  let passes = 0
+  let firstSignal: AbortSignal | undefined
+  const events = [first]
+  await assert.rejects(extractTurns([{ sessionId: 'orders', throughSeq: 1, events }], events,
+    { ...config, runTimeoutSeconds: 2 }, async (_, _input, signal) => {
+      if (++passes === 1) {
+        firstSignal = signal
+        return JSON.stringify({ candidates: [], readRequests: [{ ref: 'e1a1', reason: 'Read IDs' }] })
+      }
+      assert.equal(signal, firstSignal)
+      deadline.abort(new DOMException('Turn expired', 'TimeoutError'))
+      return JSON.stringify(empty)
+    }, async (_attachment, _page, _reason, signal) => {
+      assert.ok(signal)
+      assert.equal(signal, firstSignal)
+      return { kind: 'tool', text: 'alpha' }
+    }), { name: 'TimeoutError', message: /2s: orders · Turn 0/ })
+  assert.equal(passes, 2)
+  assert.equal(timer.mock.callCount(), 1)
+})

@@ -11,6 +11,13 @@ export interface TurnBatch extends TranscriptBatch {
   background?: TurnEvent[]
 }
 
+export function turnLabel(events: TurnEvent[]) {
+  return {
+    session: events[0].sessionId, turn: events[0].turn,
+    preview: (events.find(e => e.kind === 'user')?.text ?? '').slice(0, 120).replace(/\s+/g, ' ').trim(),
+  }
+}
+
 export function preview(event: TurnEvent) {
   const limit = event.kind === 'user' ? 1200 : 640
   const text = event.text

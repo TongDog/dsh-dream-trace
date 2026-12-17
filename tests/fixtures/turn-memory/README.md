@@ -37,6 +37,14 @@ npm run test:turn-memory
 npm run test:turn-memory -- --case 01-orders
 ```
 
+使用本地 Qwen4 运行订单案例：
+
+```sh
+npm run test:turn-memory -- --qwen4 --case 01-orders --max-tokens 2048
+```
+
+`--qwen4` 直连 `http://172.31.246.20:8000/v1/chat/completions`，模型为 `qwen4-35b`，无需 API 密钥。提取、合并、复核与评分均使用 `enable_thinking: false`。省略 `--max-tokens` 时，每次调用最多输出 256 tokens。省略 `--case` 可运行全部五组。
+
 默认离线核对 golden 的事件、文件、章节或页码及引文，并用脚本化模型跑通真实的采集、Markdown 补读、候选合并、复核和保存。每组预期生成一条来自 Markdown 的记忆。离线通过说明数据和调用链可用，不能用来计算模型召回率。每条附件引文同时经过产品附件读取器和独立文件检查。
 
 实际模型评测使用兼容 Chat Completions 的接口。设置 `DREAMING_BASE_URL`（如 `http://localhost:8000/v1`）、`DREAMING_MODEL` 和 `DREAMING_API_KEY`，也可写入当前目录的 `.env`。兼容接口如要求 `max_completion_tokens`，设置 `DREAMING_TOKEN_LIMIT_FIELD=max_completion_tokens`。
@@ -66,7 +74,7 @@ npm run test:turn-memory -- --live --reasoning-effort high --extract-reasoning-e
 
 评分独立使用 `--grade-reasoning-effort`（默认 `off`），不跟随整体或提取强度变化；比较两轮时保持评分参数一致。脚本通过 `reasoning_effort` 发送强度，`off` 映射为 `none`，同时明确发送 `thinking.type=disabled`，其他档位发送 `enabled`。参数定义见 [DeepSeek Chat Completions 文档](https://api-docs.deepseek.com/api/create-chat-completion/)。自定义兼容服务需支持这些字段；报告记录的是请求值，不代表已验证服务端按该档位执行。
 
-每次调用的输出预算均为 12000 token（含推理 token），超时为每次调用独立 180 秒，整组测试不共用倒计时。两轮分别使用新建空库，不需要清理 DSH 对话或记忆，也不会写入桌面端记忆。
+每次调用的输出预算均为 12000 token（含推理 token），每个 Turn 的首次提取、补读和二次提取共享 180 秒。合并、审查和评分各自计时。两轮分别使用新建空库，不需要清理 DSH 对话或记忆，也不会写入桌面端记忆。
 
 每次测试自动保存到**本仓库**的 `tmp/turn-memory-tests/<北京时间>-<模式及推理强度>-<随机标识>/`。即使从其他目录启动脚本，输出位置也不变。每轮生成独立目录，不覆盖之前的结果；该目录已被 Git 忽略。
 

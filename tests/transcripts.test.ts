@@ -10,7 +10,7 @@ import { buildForkSeed } from '@deepseek-ai/dsh-session/fork'
 import { createAssistantMessage, createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, MessageSource } from '@deepseek-ai/dsh-llm'
 import type { SessionLogSnapshot, SessionRecord } from '@deepseek-ai/dsh-session-query'
-import { collectTranscripts, TranscriptError } from '../src/transcripts.ts'
+import { collectTranscripts, listPendingTurns, TranscriptError } from '../src/transcripts.ts'
 import type { TranscriptOptions, TranscriptQuery } from '../src/transcripts.ts'
 
 class Fixture {
@@ -130,6 +130,8 @@ test('defers whole turns at the budget and resumes without dropping evidence', a
   const second = await collectTranscripts(queryOf([f]), options(root, { maxEvents: 1, cursors: { [f.header.id]: firstEnd } }))
   assert.equal(second.batches[0].events[0].text, 'Second fact')
   assert.equal(second.deferred, false)
+  assert.deepEqual(await listPendingTurns(queryOf([f]), { projectRoot: root, cursors: { [f.header.id]: firstEnd } }),
+    [{ session: f.header.id, turn: 2, preview: 'Second fact' }])
 })
 
 test('a single oversized turn fails instead of truncating or advancing it', async t => {
@@ -147,7 +149,7 @@ test('never opens another project or workers and drops turns that cross project 
   const { root, other } = await workspace(t)
   const foreign = new Fixture(other, 'foreign')
   foreign.start(); foreign.user('Unrelated confidential project'); foreign.end()
-  const worker = new Fixture(root, 'worker', { agentPreset: 'dreaming-worker' })
+  const worker = new Fixture(root, 'dreaming-worker-01234567-abcd-4321-abcd-0123456789ab', { agentPreset: 'dreaming-worker' })
   worker.start(); worker.user('Generated memory'); worker.end()
   const child = new Fixture(root, 'child', { origin: 'subagent' })
   child.start(); child.user('Child task'); child.end()
@@ -160,6 +162,7 @@ test('never opens another project or workers and drops turns that cross project 
   assert.deepEqual(query.reads, ['mixed'])
   assert.equal(collected.skippedCrossProjectTurns, 1)
   assert.deepEqual(collected.batches[0].events.map(e => e.text), ['Local project fact'])
+  assert.deepEqual(await listPendingTurns(query, options(root)), [{ session: 'mixed', turn: 2, preview: 'Local project fact' }])
 })
 
 test('a symlink inside the project does not admit sessions belonging outside it', async t => {
@@ -268,7 +271,40 @@ test('explicit selection never reads other sessions and still enforces project b
 test('conversation picker excludes workers and foreign projects without reading bodies', async t => {
   const { listProjectSessions } = await import('../src/transcripts.ts')
   const { root, other } = await workspace(t)
-  const query = queryOf([new Fixture(root, 'local'), new Fixture(other, 'foreign'), new Fixture(root, 'worker', { origin: 'subagent' })])
+  const query = queryOf([new Fixture(root, 'local'), new Fixture(other, 'foreign'), new Fixture(root, 'dreaming-worker-01234567-abcd-4321-abcd-0123456789ab', { origin: 'subagent' })])
   assert.deepEqual((await listProjectSessions(query, root)).map(item => item.id), ['local'])
   assert.deepEqual(query.reads, [])
+})
+
+test('automatic collection isolates an oversized turn and reads the next healthy session', async t => {
+  const { root } = await workspace(t)
+  const oversized = new Fixture(root, 'a')
+  oversized.start(); oversized.user('one'); oversized.user('two'); oversized.end()
+  const healthy = new Fixture(root, 'b')
+  healthy.start(); healthy.user('usable'); healthy.end()
+  const blocked: string[] = []
+  const scope = { ...options(root), maxEvents: 1, onBlocked: (id: string) => { blocked.push(id) } }
+  const result = await collectTranscripts(queryOf([oversized, healthy]), scope)
+  assert.deepEqual(blocked, ['a'])
+  assert.deepEqual(result.batches.map(b => b.sessionId), ['b'])
+})
+
+test('automatic collection continues past unreadable logs and preserves their cursor', async t => {
+  const { root } = await workspace(t)
+  const bad = new Fixture(root, 'broken'), good = new Fixture(root, 'okay')
+  good.start(); good.user('healthy'); good.end()
+  const query = queryOf([bad, good])
+  const read = query.readSession.bind(query)
+  query.readSession = async id => { if (id === 'broken') throw new Error('corrupt transcript'); return read(id) }
+  let retryAt = 0
+  const result = await collectTranscripts(query, options(root, {
+    onBlocked(id, cursor, _seq, reason, retry) {
+      assert.equal(id, 'broken')
+      assert.equal(cursor, -1)
+      assert.match(reason, /corrupt transcript/)
+      retryAt = retry ?? 0
+    },
+  }))
+  assert.ok(retryAt > Date.now())
+  assert.deepEqual(result.batches.map(b => b.sessionId), ['okay'])
 })

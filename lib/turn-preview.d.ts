@@ -8,6 +8,11 @@ export interface TurnBatch extends TranscriptBatch {
     events: TurnEvent[];
     background?: TurnEvent[];
 }
+export declare function turnLabel(events: TurnEvent[]): {
+    session: string;
+    turn: number;
+    preview: string;
+};
 export declare function preview(event: TurnEvent): {
     attachments?: {
         width?: number | undefined;

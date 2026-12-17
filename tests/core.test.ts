@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CoreError, DreamEngine, MemoryStore, containsSecret, evidenceBudget, readMemory, redactSecrets, renderIndex, searchMemory, type EngineConfig, type Generate, type Proposal, type TranscriptBatch } from '../src/core/index.ts'
+import { CoreError, DreamEngine, MemoryStore, containsSecret, evidenceBudget, readMemory, redactSecrets, renderIndex, reviewedItemSchema, searchMemory, type EngineConfig, type Generate, type Proposal, type TranscriptBatch } from '../src/core/index.ts'
 
 const config: EngineConfig = { maxInputChars: 50000, maxProposalChars: 12000, maxFacts: 20, maxFactChars: 2000, maxFactsPerRun: 10, verify: true }
 const batch: TranscriptBatch = { sessionId: 'session-a', throughSeq: 10, events: [{ sessionId: 'session-a', seq: 4, time: '2026-11-08T00:00:00Z', kind: 'tool', text: 'npm test completed: 8 tests passed.' }] }
@@ -194,16 +194,17 @@ test('restoring JSON escapes cannot exceed the proposal budget or bypass review'
   } finally { await f.cleanup() }
 })
 
-test('assistant-only assertions stay uncertain instead of becoming supported facts', async () => {
+test('assistant-only supported proposals complete with zero changes and advance the cursor', async () => {
   const f = await fixture()
   try {
     const assistantBatch = structuredClone(batch)
     assistantBatch.events[0].kind = 'assistant'
-    await assert.rejects(new DreamEngine(f.store, config, responses(proposal)).run([assistantBatch]), code('UNSUPPORTED_EVIDENCE'))
-    const uncertain = structuredClone(proposal)
-    uncertain.updates[0].status = 'uncertain'
-    await new DreamEngine(f.store, config, responses(uncertain, approve('updates[0]'))).run([assistantBatch])
-    assert.equal((await f.store.read()).facts[0].status, 'uncertain')
+    const engine = new DreamEngine(f.store, config, responses(proposal))
+    const result = await engine.run([assistantBatch])
+    assert.deepEqual([result.created, result.updated, result.retired], [0, 0, 0])
+    assert.equal(result.reviewDecisions?.[0].approved, false)
+    assert.deepEqual((await f.store.read()).facts, [])
+    assert.equal((await engine.run([assistantBatch])).unchanged, true)
   } finally { await f.cleanup() }
 })
 
@@ -218,6 +219,35 @@ test('malformed model JSON and a legacy batch review leave the current revision 
   } finally { await f.cleanup() }
 })
 
+test('review recovers a missing closing quote on an item without changing decisions or repeating inference', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  const updates = Array.from({ length: 8 }, (_, i) => ({ ...proposal.updates[0], title: 'Test ' + i }))
+  const review = approve(...updates.map((_, i) => `updates[${i}]`))
+  review.decisions[3].approved = false
+  review.decisions[3].reason = 'Unsupported "claim" in updates[3], see evidence.'
+  const malformed = JSON.stringify(review, null, 2).replace('"updates[3]",', '"updates[3],')
+  const replies = [JSON.stringify({ updates }), malformed]
+  const run = await new DreamEngine(f.store, config, async () => replies.shift()!, true).run([batch])
+  assert.equal(run.created, 7)
+  assert.deepEqual(run.reviewDecisions, review.decisions.map((decision, i) => ({ ...decision, title: updates[i].title })))
+  assert.ok(!(await f.store.read()).facts.some(fact => fact.title === 'Test 3'))
+})
+
+test('review recovery still rejects invalid fields, ambiguous JSON and incomplete decisions before saving', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  const malformed = '{"decisions":[{"item":"updates[0],"approved":true,"reason":"ok"}]}'
+  for (const text of [
+    malformed.replace('true', '"true"'), malformed.replace('"ok"', '""'), malformed.replace('updates[0]', 'updates[01]'),
+    malformed + ' {}', malformed.slice(0, -1), malformed.replace('updates[0]', 'updates[1]'),
+  ]) {
+    const replies = [JSON.stringify(proposal), text]
+    await assert.rejects(new DreamEngine(f.store, config, async () => replies.shift()!).run([batch]), code('INVALID_PROPOSAL'))
+    assert.deepEqual((await f.store.read()).cursors, {})
+  }
+})
+
 test('provider failure and cancellation before publication preserve cursors and release locks', async () => {
   const f = await fixture()
   try {
@@ -230,7 +260,7 @@ test('provider failure and cancellation before publication preserve cursors and 
   } finally { await f.cleanup() }
 })
 
-test('an overlapping writer receives BUSY while the first model call is in flight', async () => {
+test('an overlapping writer can publish while the first model call is in flight', async () => {
   const f = await fixture()
   let finish: (value: string) => void = () => { throw new Error('not started') }
   let entered: () => void = () => { throw new Error('not awaited') }
@@ -238,9 +268,9 @@ test('an overlapping writer receives BUSY while the first model call is in fligh
   try {
     const first = new DreamEngine(f.store, config, () => new Promise<string>(resolve => { finish = resolve; entered() })).run([batch])
     await ready
-    await assert.rejects(new DreamEngine(new MemoryStore(f.directory, 'project-a'), config, responses(proposal)).run([batch]), code('BUSY'))
+    await new DreamEngine(new MemoryStore(f.directory, 'project-a'), config, responses({ updates: [] })).run([batch])
     finish(JSON.stringify({ updates: [], retire: [] }))
-    await first
+    await assert.rejects(first, code('REVISION_CONFLICT'))
     assert.equal((await f.store.read()).revision, 1)
   } finally { await f.cleanup() }
 })
@@ -352,8 +382,9 @@ test('historical assistant-only evidence cannot be promoted from uncertain to su
     const id = (await f.store.read()).facts[0].id
     const promoted: Proposal = { updates: [{ ...proposal.updates[0], id }], retire: [] }
     const later: TranscriptBatch = { sessionId: 'session-b', throughSeq: 2, events: [{ sessionId: 'session-b', seq: 1, time: '2026-11-08T02:00:00Z', kind: 'user', text: 'Check the project.' }] }
-    await assert.rejects(new DreamEngine(f.store, config, responses(promoted)).run([later]), code('UNSUPPORTED_EVIDENCE'))
-    assert.equal((await f.store.read()).revision, 1)
+    const result = await new DreamEngine(f.store, config, responses(promoted)).run([later])
+    assert.equal(result.updated, 0)
+    assert.equal(result.reviewDecisions?.[0].approved, false)
     assert.equal((await f.store.read()).facts[0].status, 'uncertain')
   } finally { await f.cleanup() }
 })
@@ -417,10 +448,10 @@ test('an over-budget raw proposal fails before review and leaves cursors untouch
 test('a writer whose lock disappears cannot publish its model result', async () => {
   const f = await fixture()
   try {
-    await assert.rejects(new DreamEngine(f.store, config, async () => {
+    await assert.rejects(f.store.transact(async state => {
       await rm(join(f.directory, '.writer.lock'), { recursive: true })
-      return JSON.stringify({ updates: [], retire: [] })
-    }).run([batch]), code('BUSY'))
+      return state
+    }), code('BUSY'))
     assert.equal((await f.store.read()).revision, 0)
     await new DreamEngine(f.store, config, responses({ updates: [], retire: [] })).run([batch])
     assert.equal((await f.store.read()).revision, 1)
@@ -431,12 +462,12 @@ test('losing writer cleanup does not remove a replacement lock owned by another 
   const f = await fixture()
   try {
     const path = join(f.directory, '.writer.lock')
-    await assert.rejects(new DreamEngine(f.store, config, async () => {
+    await assert.rejects(f.store.transact(async state => {
       await rename(path, join(f.directory, '.displaced-lock'))
       await mkdir(path)
       await writeFile(join(path, 'owner'), 'successor')
-      return JSON.stringify({ updates: [], retire: [] })
-    }).run([batch]), code('BUSY'))
+      return state
+    }), code('BUSY'))
     assert.equal(await readFile(join(path, 'owner'), 'utf8'), 'successor')
     assert.equal((await f.store.read()).revision, 0)
   } finally { await f.cleanup() }
@@ -565,6 +596,18 @@ test('merging turn candidates keeps attachment citations distinct from the paren
   assert.deepEqual((await f.store.read()).facts[0].sources[0], { ...evidence, kind: 'tool', observedAt: file.time })
 })
 
+test('a maximum-length review reason still fits the UI result after redaction expands it', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  const review = approve('updates[0]')
+  review.decisions[0].reason = 'See https://a:b@example.test '.padEnd(2000, 'x')
+  const result = await new DreamEngine(f.store, config, responses(proposal, review)).run([batch])
+  assert.equal(result.created, 1)
+  const decision = reviewedItemSchema.parse(result.reviewDecisions?.[0])
+  assert.equal(decision.approved, true)
+  assert.equal(decision.reason, 'See https[REDACTED]example.test '.padEnd(2000, 'x'))
+})
+
 test('one review independently decides creates, edits and retirements and rejects incomplete coverage before publishing', async t => {
   const f = await fixture()
   t.after(f.cleanup)
@@ -619,4 +662,83 @@ test('invalid entries are isolated before review and decisions refer to original
   assert.equal(result.reviewDecisions?.filter(d => !d.approved).length, 5)
   assert.equal(result.reviewDecisions?.find(d => d.approved)?.item, 'updates[2]')
   assert.equal((await f.store.read()).cursors['session-a'], batch.throughSeq)
+})
+
+test('inference releases the writer until publication and detects an intervening revision', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  const engine = new DreamEngine(f.store, config, async () => {
+    await new MemoryStore(f.directory, 'project-a').transact(async state => state)
+    return '{"updates":[]}'
+  })
+  await assert.rejects(engine.run([batch]), error => error instanceof CoreError && String(error.code) === 'REVISION_CONFLICT')
+  assert.deepEqual((await f.store.read()).cursors, {})
+})
+
+test('model JSON accepts fenced output with surrounding prose', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  const output = 'Result follows\n```json\n{"updates":[]}\n```'
+  const result = await new DreamEngine(f.store, config, async () => output).run([batch])
+  assert.equal(result.processedSessions, 1)
+})
+
+test('history pages stop at a broken ancestor while the current memory remains readable', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  for (let i = 0; i < 3; i++) await f.store.transact(async s => s)
+  await writeFile(join(f.directory, 'revision-1.json'), '{}')
+  const page = await f.store.historyPage()
+  assert.deepEqual(page.items.map(r => r.revision), [3, 2])
+  assert.match(page.warning ?? '', /revision 1/)
+  assert.equal((await f.store.read()).revision, 3)
+})
+
+test('another process can commit during inference and all archived revisions remain restorable', async t => {
+  const { execFile } = await import('node:child_process')
+  const { promisify } = await import('node:util')
+  const f = await fixture()
+  t.after(f.cleanup)
+  const engine = new DreamEngine(f.store, config, async () => {
+    await promisify(execFile)(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
+      "import {MemoryStore} from './src/core/store.ts'; await new MemoryStore(process.argv[1], 'project-a').transact(async state => state)",
+      f.directory])
+    return '{"updates":[]}'
+  })
+  await assert.rejects(engine.run([batch]), code('REVISION_CONFLICT'))
+  for (let i = 1; i < 53; i++) await f.store.transact(async state => state)
+  await f.store.archiveHistory()
+  await assert.rejects(readFile(join(f.directory, 'revision-1.json')), { code: 'ENOENT' })
+  const reopened = new MemoryStore(f.directory, 'project-a')
+  assert.equal((await reopened.historyPage()).next, 50)
+  assert.deepEqual((await reopened.historyPage(50)).items.map(r => r.revision), [3, 2, 1])
+  assert.equal((await reopened.rollback(1)).revision, 54)
+})
+
+test('DSH records rejected proposals and refuses missing or duplicate review decisions per item', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  const invalid = { ...proposal.updates[0], evidence: [{ ...citation, quote: 'invented' }] }
+  const rejected = await new DreamEngine(f.store, config, responses({ updates: [invalid] }), true).run([batch])
+  assert.equal(rejected.reviewDecisions?.[0].approved, false)
+  assert.equal((await f.store.read()).cursors['session-a'], 10)
+  const next = { ...batch, throughSeq: 20, events: batch.events.map(e => ({ ...e, seq: 14 })) }
+  const update = { ...proposal.updates[0], evidence: [{ ...citation, seq: 14 }] }
+  const changes = { updates: [update, { ...update, title: 'B' }, { ...update, title: 'C' }] }
+  const result = await new DreamEngine(f.store, config, responses(changes, approve('updates[1]', 'updates[1]', 'updates[2]')), true).run([next])
+  assert.deepEqual(result.reviewDecisions?.map(d => d.approved), [false, false, true])
+  assert.deepEqual((await f.store.read()).facts.map(f => f.title), ['C'])
+})
+
+test('restoring a retired shared conclusion in consolidation requires a new owner grant', async t => {
+  const f = await fixture()
+  t.after(f.cleanup)
+  await new DreamEngine(f.store, config, responses(proposal, approve('updates[0]'))).run([batch])
+  const id = (await f.store.read()).facts[0].id
+  await f.store.setLevel(id, 1, 1)
+  await f.store.transact(async state => { state.facts[0].status = 'stale'; return state })
+  const later = { ...batch, throughSeq: 20, events: batch.events.map(e => ({ ...e, seq: 14 })) }
+  const change = { ...proposal.updates[0], id, evidence: [{ ...citation, seq: 14 }] }
+  await new DreamEngine(f.store, config, responses({ updates: [change] }, approve('updates[0]'))).run([later])
+  assert.deepEqual(await f.store.sharedFacts(), [])
 })

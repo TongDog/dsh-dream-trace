@@ -1,6 +1,8 @@
 # DeepSeek Harness compatibility
 
-This development build targets DeepSeek Harness 0.2.2-rc.1 through 0.2.2-rc.5 and Node.js 24.9.0 or newer. The package declares the same bounded SemVer range for engines.dsh and the shared DSH peers. Development dependencies pin rc.5.
+Dreaming 0.6.0 declares DeepSeek Harness `>=0.2.2-rc.1` and requires Node.js 24.9.0 or newer. Integration tests covered DSH 0.2.2-rc.1, 0.2.2-rc.5 and 0.3.0-rc.2. The open upper range lets newer hosts load the plugin. Future API changes may still require updates.
+
+Development dependencies pin 0.2.2-rc.5. The shared DSH peer ranges explicitly include 0.3.0 prereleases because npm treats prerelease lines separately. On 0.2 the private worker uses the session package's default store and the tool executor API. On 0.3 it loads the separate session store, persisted session data and native tool registry. These three peers are optional for installation on 0.2. Worker tools stay disabled on both versions.
 
 ## Package and activation
 
@@ -8,7 +10,7 @@ The bundle is an ESM package with a built JavaScript entry point and TypeScript 
 
 `dsh.client` declares the Web face and its activation dependencies: API remotes, locale, layout, and sidebar. The `./client` export resolves to the bundled `client.js`; it registers the **Memory** main panel and sidebar item through the existing slots. The browser obtains React from dsh's module table, uses Harness theme tokens, and registers English/Chinese UI dictionaries. `npm run build` compiles Host TypeScript and then uses esbuild to package the Client source, dictionaries, and live Remote codec functions.
 
-The plugin exports the ordinary Cordis module protocol and a Schemastery `Config`. Shared Cordis and DSH services belong in both `peerDependencies` and `devDependencies`: the former allows the installed Host to share its service instances, while the latter supports type checking and standalone tests. Third-party utility dependencies remain ordinary dependencies.
+The plugin exports the ordinary Cordis module protocol and a Schemastery `Config`. The installed Host supplies shared Cordis and DSH services through `peerDependencies`. The baseline packages in `devDependencies` support type checking and standalone tests. Third-party utility dependencies remain ordinary dependencies.
 
 English and Chinese `meta.title` and `meta.description` are exported through `./locale/*.json`. The original SVG artwork is exported as `./icon`, fits within the 256 KiB limit, and is covered by the repository's MIT license. The package file allowlist includes both built runtime faces, declarations, patch, locales, icon, documentation, and license.
 
@@ -20,7 +22,7 @@ Every Remote operation checks that the invocation principal is the Harness owner
 
 The snapshot includes retired records for visual inspection. The default page filter, model-facing search, and injected index exclude them. Browser search filters the selected project's loaded snapshot by title, content, and evidence quotation. No client-side copy becomes authoritative memory.
 
-The Memory page also exposes an owner-only update check. It reads the installed version from the packaged manifest, tries public manifest feeds in order (GitHub Contents API, then raw.githubusercontent.com, then the npm registry once the package is published), and compares semantic versions without throwing on network failure. Results are cached for 30 minutes per Host process; a forced check bypasses the cache. Only the public manifest is fetched: no project, session, or memory data leaves the Host. The check never rewrites the installed dependency. A pinned GitHub commit install must be reinstalled from a new tarball, while a registry install can use dsh's own plugin manager update path.
+The Memory page also exposes an owner-only update check. It reads the installed version from the packaged manifest, tries public manifest feeds in order (GitHub Contents API, then raw.githubusercontent.com, then the npm registry once the package is published), and compares semantic versions without throwing on network failure. Successful results are cached for 30 minutes and failures for one minute per Host process; a forced check bypasses the cache. Only the public manifest is fetched: no project, session, or memory data leaves the Host. The check never rewrites the installed dependency. A pinned GitHub commit install must be reinstalled from a new tarball, while a registry install can use dsh's own plugin manager update path.
 
 ## Runtime obligations
 
@@ -49,7 +51,7 @@ The tarball must contain `lib/index.js`, `lib/index.d.ts`, `client.js`, `cordis.
 For a consumer smoke test, use a dedicated temporary DSH home and profile, leaving the user's existing profile unchanged. With the tested DSH CLI on `PATH`:
 
 ```sh
-DSH_HOME=/absolute/path/to/test-home dsh plugin --profile dreaming-smoke add /absolute/path/to/dsh-plugin-dreaming-0.4.0.tgz
+DSH_HOME=/absolute/path/to/test-home dsh plugin --profile dreaming-smoke add /absolute/path/to/dsh-plugin-dreaming-0.6.0.tgz
 DSH_HOME=/absolute/path/to/test-home dsh --profile dreaming-smoke --dump-config
 ```
 
